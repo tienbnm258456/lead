@@ -19,7 +19,17 @@ async function getOverview(scope: Prisma.OrderWhereInput) {
   const statusDistribution = groupDashboardCrmStatuses(rawStatuses);
   const count = (key: string) => statusDistribution.find(group => group.key === key)?.value || 0;
   const amounts = sumOrderAmounts(rawStatuses);
-  return { stats: { total, todayCount, processingCount: count('processing'), completedCount: count('completed'), cancelledCount: count('cancelled') }, amounts, statusDistribution };
+  return {
+    stats: {
+      total, todayCount,
+      processingCount: count('processing'),
+      completedCount: count('completed'),
+      cancelledCount: count('cancelled'),
+      returnedCount: count('returned'),
+    },
+    amounts,
+    statusDistribution,
+  };
 }
 
 async function getDailyOrders(scope: Prisma.OrderWhereInput) {
