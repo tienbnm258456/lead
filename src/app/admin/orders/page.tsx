@@ -477,8 +477,20 @@ export default function OrdersPage() {
         </div>
       </div>
 
-      <OrderAmountCards amounts={data?.amounts} loading={isFetching}
-        caption={`Tổng tiền theo bộ lọc · ${data?.total ?? 0} đơn khớp điều kiện`} />
+      <details className="group rounded-xl border border-[var(--border)] bg-[var(--card)]">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+          <span className="font-semibold">Tổng tiền đơn hàng</span>
+          <span className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span className="group-open:hidden">Hiện chi tiết</span>
+            <span className="hidden group-open:inline">Ẩn chi tiết</span>
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
+          </span>
+        </summary>
+        <div className="border-t border-[var(--border)] p-4">
+          <OrderAmountCards amounts={data?.amounts} loading={isFetching}
+            caption={`Theo bộ lọc · ${data?.total ?? 0} đơn khớp điều kiện`} />
+        </div>
+      </details>
 
       {todayOrders && (
         <details className="group rounded-xl border border-[var(--border)] bg-[var(--card)]">
@@ -746,7 +758,7 @@ export default function OrdersPage() {
 
       {/* Data table */}
       <div className="card-elevated overflow-hidden !rounded-xl">
-        <ViewportTableScroll>
+        <ViewportTableScroll table={
           <table className="w-full">
             <thead>
               <tr style={{ background: 'var(--muted)' }}>
@@ -954,10 +966,10 @@ export default function OrdersPage() {
               )}
             </tbody>
           </table>
-        </ViewportTableScroll>
+        }>
 
         {/* Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3.5" style={{ borderColor: 'var(--border)' }}>
+        <nav aria-label="Phân trang đơn hàng" className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2 sm:px-5 sm:py-3.5" style={{ borderColor: 'var(--border)' }}>
           <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
             Trang <span className="font-semibold" style={{ color: 'var(--foreground)' }}>{filters.page}</span> / {totalPages} · {total} đơn hàng
           </p>
@@ -972,6 +984,7 @@ export default function OrdersPage() {
             </label>
           <div className="flex items-center gap-1.5">
             <button
+              aria-label="Trang trước"
               disabled={filters.page === 1}
               onClick={() => setFilters(p => ({ ...p, page: (p.page || 1) - 1 }))}
               className="flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-30"
@@ -985,6 +998,7 @@ export default function OrdersPage() {
               return (
                 <button
                   key={p}
+                  aria-current={p === filters.page ? 'page' : undefined}
                   onClick={() => setFilters(prev => ({ ...prev, page: p }))}
                   className={`flex h-8 w-8 items-center justify-center rounded-lg text-sm font-medium transition-colors ${p === filters.page ? 'bg-indigo-500 text-white' : 'border'}`}
                   style={p !== filters.page ? { borderColor: 'var(--border)', color: 'var(--foreground)' } : {}}
@@ -994,6 +1008,7 @@ export default function OrdersPage() {
               );
             })}
             <button
+              aria-label="Trang sau"
               disabled={filters.page === totalPages}
               onClick={() => setFilters(p => ({ ...p, page: (p.page || 1) + 1 }))}
               className="flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-30"
@@ -1003,7 +1018,8 @@ export default function OrdersPage() {
             </button>
           </div>
           </div>
-        </div>
+        </nav>
+        </ViewportTableScroll>
       </div>
 
       {detailOrder && <OrderDetailsDialog
