@@ -159,8 +159,8 @@ không tự sao chép toàn bộ Tổng hợp năm trước sang năm mới.
 
 ## Cột ngay_cap_nhat
 
-Cột H `ngay_cap_nhat` là crm_status_updated_at dạng ISO 8601 UTC, ví dụ 2026-12-20T05:30:00Z.
-Đơn chưa có timestamp CRM để trống, không lấy ngày tạo hay giờ chạy job thay thế.
+Cột H `ngay_cap_nhat` là updated_at của bản ghi đơn trong database dạng ISO 8601 UTC, ví dụ 2026-12-20T05:30:00Z.
+Cột này không phụ thuộc timestamp CRM; phản ánh lần ghi bản ghi gần nhất, bao gồm các thao tác khác ngoài đổi trạng thái. Bộ lọc chọn đơn và tên tab vẫn theo crm_status_updated_at, fallback ngày tạo khi timestamp CRM null.
 Áp dụng cả xuất ngày lẫn bootstrap Tổng hợp. Cập nhật ứng dụng và deploy New version Apps Script.
 Script tự bổ sung cột H khi truy cập tab cũ đúng định dạng 7 cột; dữ liệu A–G giữ nguyên.
 Các dòng cũ chưa được gửi lại giữ trống cột mới vì không thể dựng chính xác timestamp từ Sheet cũ.

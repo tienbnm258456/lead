@@ -4,7 +4,7 @@ export const SHEET_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm'
 export interface OrderForExport {
   id: number; external_id: string; customer_name: string; total_price: string | number;
   landing_slug: string | null; crm_status?: string | null; crm_status_updated_at?: Date | string | null; sync_status?: string;
-  items_json?: string; created_at: Date | string; report_product_name?: string;
+  items_json?: string; created_at: Date | string; updated_at?: Date | string | null; report_product_name?: string;
 }
 export interface SheetDestination {
   year: number; sheetName: string; spreadsheetUrl: string; totalRows: number;
@@ -44,11 +44,13 @@ export function groupSheetOrders(orders: OrderForExport[]) {
     const product = order.landing_slug ? (order.report_product_name || order.landing_slug) + (tone ? ' · ' + tone : '') : '—';
     const amount = Number(order.total_price);
     if (!Number.isFinite(amount)) throw new Error('Tổng tiền không hợp lệ: ' + order.external_id);
+    const updated = order.updated_at == null ? null : new Date(order.updated_at);
+    if (updated && !Number.isFinite(updated.getTime())) throw new Error('Ngày cập nhật đơn không hợp lệ: ' + order.external_id);
     const row: Cell[] = [order.external_id, created.toISOString().replace('.000Z', 'Z'), product,
       getCrmStatusDisplay(order.crm_status).label,
       order.sync_status === 'SUCCESS' ? 'Thành công' : order.sync_status === 'PENDING' ? 'Chờ xử lý' : 'Thất bại',
       amount, order.crm_status === 'testy' || order.customer_name.trim().toLowerCase() === 'test' ? 1 : 0,
-      order.crm_status_updated_at == null ? '' : changed.toISOString().replace('.000Z', 'Z')];
+      updated ? updated.toISOString().replace('.000Z', 'Z') : ''];
     if (!groups.has(day)) groups.set(day, { year: Number(day.slice(0, 4)), day, data: [] });
     groups.get(day)!.data.push(row);
   }

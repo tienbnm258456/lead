@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     }
     const orders = await prisma.order.findMany({ where: { id: { gt: afterId, lte: upToId } },
       orderBy: { id: 'asc' }, take: 500,
-      select: { id: true, external_id: true, created_at: true, landing_slug: true, items_json: true,
+      select: { id: true, external_id: true, created_at: true, updated_at: true, landing_slug: true, items_json: true,
         crm_status: true, crm_status_updated_at: true, sync_status: true, total_price: true, customer_name: true },
     });
     if (!orders.length) return NextResponse.json({ success: true, done: true, year, totalRows: 0, nextCursor: null });

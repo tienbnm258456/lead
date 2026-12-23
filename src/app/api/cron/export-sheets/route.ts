@@ -18,7 +18,7 @@ export async function GET(request: Request) {
         { crm_status_updated_at: { gte: start, lt: end } },
         { crm_status_updated_at: null, created_at: { gte: start, lt: end } },
       ] }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-      select: { id: true, external_id: true, created_at: true, landing_slug: true, items_json: true,
+      select: { id: true, external_id: true, created_at: true, updated_at: true, landing_slug: true, items_json: true,
         crm_status: true, crm_status_updated_at: true, sync_status: true, total_price: true, customer_name: true },
     });
     if (!orders.length) return NextResponse.json({ skipped: true, day, totalOrders: 0, message: 'Không có đơn cập nhật trạng thái hoặc đơn mới chưa có thời gian CRM ngày ' + day });

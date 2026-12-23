@@ -222,16 +222,16 @@ test('bootstrap current DB state wins over existing old daily snapshots',async()
   assert.equal(file.sheets.get('2026-11-15').rows[1][3],'Đang giao hàng');
 });
 
-test('ngay_cap_nhat is CRM status time in UTC for daily and bootstrap, absent timestamp stays blank',async()=>{
+test('ngay_cap_nhat uses local updated_at independently of CRM timestamp in daily and bootstrap',async()=>{
   settings(); const google=mockGoogle();
   const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
-  const updated={...order(1),crm_status_updated_at:'2026-12-20T10:30:00+05:00'};
+  const updated={...order(1),crm_status_updated_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T10:30:00+05:00'};
   assert.equal((await exporter.exportOrdersToGoogleSheets([updated])).success,true);
   const file=[...google.files.values()][0];
   assert.equal(file.sheets.get('2026-12-20').rows[1][7],'2026-12-20T05:30:00Z');
   assert.equal(file.sheets.get('Tổng hợp').rows[1][7],'2026-12-20T05:30:00Z');
-  assert.equal((await exporter.exportOrdersToGoogleSheets([updated,{...order(2),crm_status_updated_at:null}],{summaryYear:2026})).success,true);
-  assert.equal(file.sheets.get('Tổng hợp').rows[2][7],'');
+  assert.equal((await exporter.exportOrdersToGoogleSheets([updated,{...order(2),crm_status_updated_at:null,updated_at:'2026-12-21T03:00:00Z'}],{summaryYear:2026})).success,true);
+  assert.equal(file.sheets.get('Tổng hợp').rows[2][7],'2026-12-21T03:00:00Z');
 });
 test('old seven-column daily and summary tabs upgrade without losing data or creating duplicates',async()=>{
   settings();const google=mockGoogle();
@@ -244,7 +244,7 @@ test('old seven-column daily and summary tabs upgrade without losing data or cre
   const day=file.sheets.get('2026-11-15');const summary=file.sheets.get('Tổng hợp');
   assert.equal(day.rows[0][7],'ngay_cap_nhat');assert.equal(summary.rows[0][7],'ngay_cap_nhat');
   assert.equal(JSON.stringify(day.rows.map(row=>row.slice(0,7))),before);
-  const updated={...order(1),crm_status_updated_at:'2026-11-15T04:00:00Z'};
+  const updated={...order(1),crm_status_updated_at:'2026-11-15T02:00:00Z',updated_at:'2026-11-15T04:00:00Z'};
   assert.equal((await exporter.exportOrdersToGoogleSheets([updated])).success,true);
   assert.equal(day.rows.length,3);assert.equal(summary.rows.length,3);
   assert.equal(day.rows[1][7],'2026-11-15T04:00:00Z');assert.equal(summary.rows[1][7],'2026-11-15T04:00:00Z');

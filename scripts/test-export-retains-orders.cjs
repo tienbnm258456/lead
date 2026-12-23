@@ -18,6 +18,7 @@ test('cron queries yesterday CRM changes plus new orders without CRM timestamp, 
    {crm_status_updated_at:null,created_at:{gte:s.day.start,lt:s.day.end}}
  ]});
  assert.equal(s.queries[0].select.crm_status_updated_at,true);
+ assert.equal(s.queries[0].select.updated_at,true);
  assert.equal(s.queries[0].select.customer_phone,undefined);assert.equal(s.queries[0].select.delivery_address,undefined);
  assert.equal(s.sent[0].report_product_name,'Kem trên UI');assert.equal(s.orders[0].sheets_exported_at,null);
  assert.equal(s.logs.length,2);
@@ -45,7 +46,7 @@ function bootstrapSetup(denied=false){
 test('ADMIN bootstrap traverses all IDs without date/status filters, pins year and never mutates orders',async()=>{
  const s=bootstrapSetup();const first=await s.call({});assert.equal(first.status,200);assert.equal(first.body.done,false);
  const cursor=first.body.nextCursor;assert.equal(cursor.afterId,500);assert.equal(cursor.upToId,502);
- assert.deepEqual(s.queries[0].where,{id:{gt:0,lte:502}});assert.equal(s.queries[0].take,500);
+ assert.deepEqual(s.queries[0].where,{id:{gt:0,lte:502}});assert.equal(s.queries[0].take,500);assert.equal(s.queries[0].select.updated_at,true);
  assert.equal(s.calls[0].options.summaryYear,cursor.year);
  const next=await s.call({cursor});assert.equal(next.body.done,true);assert.equal(next.body.nextCursor,null);
  assert.equal(next.body.totalRows,2);assert.equal(s.calls[1].options.summaryYear,cursor.year);
