@@ -18,6 +18,7 @@ import {
   ArrowUpRight,
   ShoppingCart,
   PackagePlus,
+  Package,
   Clock,
   CheckCircle2,
   XCircle,
@@ -25,18 +26,20 @@ import {
   Activity,
 } from 'lucide-react';
 import { OrderAmountCards } from '@/components/order-amount-cards';
+import type { OrderAmounts } from '@/lib/order-amounts';
 import { dashboardCrmGroup } from '@/lib/dashboard-crm-groups';
 import { formatDisplayNumber, formatDashboardDate } from '@/lib/display-format';
 
 // ── Types ──
 interface DashboardChartsProps {
-  amounts: { total: string; completed: string; other: string; cancelled: string };
+  amounts: OrderAmounts;
   stats: {
     total: number;
     todayCount: number;
     processingCount: number;
     completedCount: number;
     cancelledCount: number;
+    returnedCount: number;
   };
   dailyOrders: { date: string; count: number; revenue: number }[];
   statusDistribution: { name: string; value: number; color: string }[];
@@ -110,8 +113,12 @@ export default function DashboardCharts({
       ring: 'ring-emerald-500/10',
     },
     {
-      title: 'Đơn hoàn/hủy', value: stats.cancelledCount, icon: XCircle,
+      title: 'Đơn hủy', value: stats.cancelledCount, icon: XCircle,
       gradient: 'from-rose-500 to-red-600', shadow: 'shadow-rose-500/15', ring: 'ring-rose-500/10',
+    },
+    {
+      title: 'Đơn hoàn hàng', value: stats.returnedCount, icon: Package,
+      gradient: 'from-amber-600 to-yellow-700', shadow: 'shadow-amber-600/15', ring: 'ring-amber-600/10',
     },
   ];
 
@@ -124,7 +131,7 @@ export default function DashboardCharts({
       </div>
 
       {/* ── Stat Cards ── */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {cards.map((card) => (
           <div
             key={card.title}

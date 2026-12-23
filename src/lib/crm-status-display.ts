@@ -29,8 +29,12 @@ export const CRM_STATUS_GROUPS = {
     "color": "#169b58"
   },
   "cancelled": {
-    "label": "Hủy / hoàn hàng",
+    "label": "Hủy",
     "color": "#dc5656"
+  },
+  "returned": {
+    "label": "Hoàn hàng",
+    "color": "#a16207"
   },
   "refund": {
     "label": "Hoàn tiền",
@@ -255,7 +259,7 @@ export const CRM_STATUS_MAPPING: Record<string, { group: CrmStatusGroup; label: 
     "description": "Đã hủy chính thức do không có hàng, không còn ở bước tìm phương án xử lý."
   },
   "return": {
-    "group": "cancelled",
+    "group": "returned",
     "label": "Đã hoàn hàng",
     "description": "Đã ghi nhận hoàn hàng, không tính là giao thành công."
   },

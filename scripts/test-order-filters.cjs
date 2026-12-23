@@ -68,7 +68,7 @@ test('amounts cover all 70 filtered orders across pages of 10, 50 and 100', asyn
     assert.equal(result.status, 200);
     assert.equal(result.body.data.length, length);
     assert.equal(result.body.total, 70);
-    assert.deepEqual(result.body.amounts, { total: '385', completed: '303', other: '82', cancelled: '52' });
+    assert.deepEqual(result.body.amounts, { total: '385', completed: '303', other: '82', cancelled: '0', returned: '52' });
     const query = state.calls.find(call => call[0] === 'amounts')[1];
     assert.deepEqual(query.where, state.calls.find(call => call[0] === 'find')[1].where);
     assert.equal(query.where.group_id, 12);
@@ -79,14 +79,14 @@ test('amounts cover all 70 filtered orders across pages of 10, 50 and 100', asyn
 
 test('amount sums preserve decimals, unknown statuses and empty results', () => {
   const { sumOrderAmounts } = load('src/lib/order-amounts.ts');
-  assert.deepEqual(sumOrderAmounts([]), { total: '0', completed: '0', other: '0', cancelled: '0' });
+  assert.deepEqual(sumOrderAmounts([]), { total: '0', completed: '0', other: '0', cancelled: '0', returned: '0' });
   assert.deepEqual(sumOrderAmounts([
     { crm_status: 'complete', _sum: { total_price: '0.1' } },
     { crm_status: 'payoff-partly', _sum: { total_price: '0.2' } },
     { crm_status: 'future-status', _sum: { total_price: '0.4' } },
     { crm_status: 'cancel-other', _sum: { total_price: '0.5' } },
     { crm_status: null, _sum: { total_price: null } },
-  ]), { total: '1.2', completed: '0.3', other: '0.9', cancelled: '0.5' });
+  ]), { total: '1.2', completed: '0.3', other: '0.9', cancelled: '0.5', returned: '0' });
 });
 
 test('each CRM group expands to exactly its mapped statuses for list and count', async () => {
@@ -116,11 +116,19 @@ test('group, ADMIN2 manager, exact XML ID and CRM status combine with scope and 
 
 test('Excel uses the same extra filters and rejects malformed filters before querying', async () => {
   const state = setup();
-  await state.list.GET(request('groupId=2&managerId=8&xmlId=X&crmStatusGroup=completed'));
-  const listed = state.calls.find(call => call[0] === 'find')[1].where;
-  state.calls.length = 0;
-  assert.equal((await state.export.GET(request('groupId=2&managerId=8&xmlId=X&crmStatusGroup=completed&mode=filtered'))).status, 404);
-  assert.deepEqual(state.calls.find(call => call[0] === 'find')[1].where, listed);
+  for (const [group, codes] of [
+    ['cancelled', ['no-call', 'cancel-other', 'duplicate', 'trash', 'testy', 'otmena-net-tovara']],
+    ['returned', ['return']],
+  ]) {
+    const query = 'groupId=2&managerId=8&xmlId=X&crmStatusGroup=' + group;
+    state.calls.length = 0;
+    assert.equal((await state.list.GET(request(query))).status, 200);
+    const listed = state.calls.find(call => call[0] === 'find')[1].where;
+    assert.deepEqual(listed.AND.find(condition => condition.crm_status)?.crm_status, { in: codes });
+    state.calls.length = 0;
+    assert.equal((await state.export.GET(request(query + '&mode=filtered'))).status, 404);
+    assert.deepEqual(state.calls.find(call => call[0] === 'find')[1].where, listed);
+  }
   for (const query of ['crmStatusGroup=constructor', 'groupId=-1', 'groupId=1.5', 'managerId=nope', 'xmlId=' + 'a'.repeat(256)]) {
     state.calls.length = 0;
     assert.equal((await state.list.GET(request(query))).status, 400);
