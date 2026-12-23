@@ -69,12 +69,23 @@ function handleExport(payload, cfg) {
   });
   var ss = annualSpreadsheet(payload.year, cfg);
   var sheet = ss.getSheetByName(payload.day) || ss.insertSheet(payload.day);
+  var result = upsertReportRows(sheet, payload.data);
+  ensureSummary(ss, payload.year, cfg, false);
+  upsertReportRows(ss.getSheetByName('Tổng hợp'), payload.data);
+  SpreadsheetApp.flush();
+  return { success: true, protocolVersion: 3, year: payload.year, day: payload.day,
+    sheetName: sheet.getName(), acceptedRows: payload.data.length,
+    rowsInserted: result.rowsInserted, rowsUpdated: result.rowsUpdated,
+    spreadsheetUrl: ss.getUrl() + '#gid=' + sheet.getSheetId() };
+}
+/** Same key and formatting for both daily tabs and the annual summary. */
+function upsertReportRows(sheet, data) {
   if (!sheet.getLastRow()) {
     sheet.getRange(1, 1, 1, 7).setValues([REPORT_HEADERS]).setFontWeight('bold').setBackground('#334488').setFontColor('#FFFFFF');
     sheet.setFrozenRows(1);
     [150, 210, 320, 280, 150, 160, 100].forEach(function(width, i) { sheet.setColumnWidth(i + 1, width); });
   } else if (JSON.stringify(sheet.getRange(1, 1, 1, 7).getValues()[0]) !== JSON.stringify(REPORT_HEADERS)) {
-    throw new Error('Header mismatch: ' + payload.day);
+    throw new Error('Header mismatch: ' + sheet.getName());
   }
   var last = sheet.getLastRow();
   var known = new Map();
@@ -84,7 +95,7 @@ function handleExport(payload, cfg) {
     known.set(key, i + 2);
   });
   var appendAt = last + 1;
-  var updates = payload.data.map(function(row) {
+  var updates = data.map(function(row) {
     var at = known.get(row[0]);
     return { at: at || appendAt++, row: row.map(function(value) {
       return typeof value === 'string' && /^[=+@-]/.test(value) ? "'" + value : value;
@@ -100,11 +111,42 @@ function handleExport(payload, cfg) {
     sheet.getRange(start, 6, rows.length, 2).setNumberFormat('0');
     sheet.getRange(start, 1, rows.length, 7).setValues(rows).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   }
+  return { rowsInserted: appendAt - last - 1, rowsUpdated: data.length - (appendAt - last - 1) };
+}
+/** Backfill daily tabs once per year; mark ready only after all writes succeed. */
+function ensureSummary(ss, year, cfg, force) {
+  var key = 'REPORT_SUMMARY_READY_' + year;
+  if (!force && cfg.props.getProperty(key) === '1' && ss.getSheetByName('Tổng hợp')) return;
+  var summary = ss.getSheetByName('Tổng hợp') || ss.insertSheet('Tổng hợp');
+  upsertReportRows(summary, []);
+  var daily = ss.getSheets().filter(function(sheet) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(sheet.getName()) && Number(sheet.getName().slice(0, 4)) === year;
+  }).sort(function(a, b) { return a.getName().localeCompare(b.getName()); });
+  daily.forEach(function(sheet) {
+    if (JSON.stringify(sheet.getRange(1, 1, 1, 7).getValues()[0]) !== JSON.stringify(REPORT_HEADERS)) {
+      throw new Error('Header mismatch: ' + sheet.getName());
+    }
+    var count = sheet.getLastRow() - 1;
+    if (count > 0) upsertReportRows(summary, sheet.getRange(2, 1, count, 7).getValues());
+  });
   SpreadsheetApp.flush();
-  return { success: true, protocolVersion: 3, year: payload.year, day: payload.day,
-    sheetName: sheet.getName(), acceptedRows: payload.data.length,
-    rowsInserted: appendAt - last - 1, rowsUpdated: payload.data.length - (appendAt - last - 1),
-    spreadsheetUrl: ss.getUrl() + '#gid=' + sheet.getSheetId() };
+  cfg.props.setProperty(key, '1');
+}
+/** Optional editor action: merge all existing daily tabs into yearly summaries again. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Apps Script editor entry point
+function mergeAllDailyReports() {
+  var cfg = settings();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var props = cfg.props.getProperties();
+    Object.keys(props).filter(function(key) { return /^YEAR_SPREADSHEET_\d{4}$/.test(key); }).sort().forEach(function(key) {
+      var year = Number(key.slice(-4));
+      var ss = SpreadsheetApp.openById(props[key]);
+      ensureSummary(ss, year, cfg, true);
+      Logger.log('Merged daily reports: ' + year);
+    });
+  } finally { lock.releaseLock(); }
 }
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Apps Script web entry point
 function doGet() { return jsonResponse({ status: 'ok', protocolVersion: 3, message: 'Lead Admin daily reports' }); }

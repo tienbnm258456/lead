@@ -28,6 +28,7 @@ function mockGoogle() {
   class Range {
     constructor(sheet, r, c, h, w) { Object.assign(this, { sheet, r, c, h, w }); }
     setValues(data) {
+      if (this.sheet.failWrites > 0) { this.sheet.failWrites--; throw Error('temporary write failure'); }
       data.forEach((row, i) => row.forEach((v, j) => { const r = this.r + i - 1; this.sheet.rows[r] ||= []; this.sheet.rows[r][this.c + j - 1] = v; })); return this;
     }
     getValues() { return Array.from({ length: this.h }, (_, i) => Array.from({ length: this.w }, (_, j) => this.sheet.rows[this.r + i - 1]?.[this.c + j - 1] ?? '')); }
@@ -126,4 +127,43 @@ test('batches over 1000 rows and replay safely updates all rows', async () => {
   assert.equal((await exporter.exportOrdersToGoogleSheets(input)).totalRows,1001);assert.equal(calls,2);
   assert.equal((await exporter.exportOrdersToGoogleSheets(input)).success,true);
   assert.equal([...google.files.values()][0].sheets.get('2026-11-15').rows.length,1002);
+});
+
+test('annual summary appends multiple days, updates repeated IDs and stays separate across years', async () => {
+  settings(); const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const input=[order(1),order(2,'2026-11-16T00:00:00Z'),order(3,'2027-01-01T00:00:00Z')];
+  assert.equal((await exporter.exportOrdersToGoogleSheets(input)).success,true);
+  const file=[...google.files.values()][0];const summary=file.sheets.get('Tổng hợp');
+  assert.equal(summary.rows.length,3);assert.deepEqual(summary.rows.slice(1).map(r=>r[0]),['SAMPLE-1','SAMPLE-2']);
+  assert.equal([...google.files.values()][1].sheets.get('Tổng hợp').rows.length,2);
+  const changed={...input[0],crm_status:'testy',total_price:123000};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([changed])).success,true);
+  assert.equal(summary.rows.length,3);assert.equal(summary.rows[1][3],'Đơn thử nghiệm');
+  assert.equal(summary.rows[1][5],123000);assert.equal(summary.rows[1][6],1);
+  assert.deepEqual(summary.rows[1],file.sheets.get('2026-11-15').rows[1]);
+});
+test('upgrade backfills existing daily tabs; manual merge is idempotent and ignores old monthly layouts',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  assert.equal((await exporter.exportOrdersToGoogleSheets([order(1),order(2,'2026-11-16T00:00:00Z')])).success,true);
+  const file=[...google.files.values()][0];file.sheets.delete('Tổng hợp');google.props.delete('REPORT_SUMMARY_READY_2026');
+  file.insertSheet('2026-10_Old-product').rows=[['old schema'],['must not import']];
+  assert.equal((await exporter.exportOrdersToGoogleSheets([order(3,'2026-11-17T00:00:00Z')])).success,true);
+  const summary=file.sheets.get('Tổng hợp');assert.equal(summary.rows.length,4);
+  assert.deepEqual(summary.rows.slice(1).map(r=>r[0]),['SAMPLE-1','SAMPLE-2','SAMPLE-3']);
+  file.sheets.get('2026-11-15').rows[1][3]='Đã hủy — lý do khác';
+  google.context.mergeAllDailyReports();google.context.mergeAllDailyReports();
+  assert.equal(summary.rows.length,4);assert.equal(summary.rows[1][3],'Đã hủy — lý do khác');assert.equal(google.locks(),0);
+});
+test('summary write failure is returned and replay repairs both tabs without duplicates',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  assert.equal((await exporter.exportOrdersToGoogleSheets([order(1)])).success,true);
+  const file=[...google.files.values()][0];const summary=file.sheets.get('Tổng hợp');summary.failWrites=1;
+  const next=order(2,'2026-11-16T00:00:00Z');
+  assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,false);
+  assert.equal(file.sheets.get('2026-11-16').rows.length,2);assert.equal(summary.rows.length,2);
+  assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,true);
+  assert.equal(file.sheets.get('2026-11-16').rows.length,2);assert.equal(summary.rows.length,3);assert.equal(google.locks(),0);
 });

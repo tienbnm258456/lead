@@ -8,7 +8,7 @@ Không cập nhật `exported_at`, `sheets_exported_at`, không sửa/xóa đơn
 Chỉ ghi activity log EXPORT để theo dõi kết quả.
 Mỗi đơn một dòng, dù có nhiều gói/tùy chọn. File vẫn chia theo năm,
 nhưng tab mới là `YYYY-MM-DD`, chứa tất cả sản phẩm trong ngày.
-Các tab tháng/sản phẩm cũ giữ nguyên. Không tạo thêm tab tổng hợp.
+Các tab tháng/sản phẩm cũ giữ nguyên. Thêm tab `Tổng hợp` chứa toàn bộ đơn đã báo cáo trong cùng năm. Mỗi lượt chạy ghi vào cả tab ngày và tab Tổng hợp; mã đã có được cập nhật, mã mới nối cuối. Khi nâng cấp, lượt xuất tiếp theo tự gộp các tab ngày cũ vào Tổng hợp một lần.
 
 Bảy cột: `ma_don`, `ngay_tao`, `san_pham`, `trang_thai_crm`, `dong_bo`, `tong_tien`, `don_test`.
 - Ngày tạo là ISO 8601 UTC, còn việc chọn ngày và tên tab theo UTC+7.
@@ -95,3 +95,18 @@ node --test scripts/test-sheets.cjs scripts/test-background-jobs.cjs scripts/tes
 Không cần migration database cho thay đổi này. Khi deploy: cập nhật Apps Script v3,
 cấu hình env, build ứng dụng, restart PM2 với --update-env. Không chạy đồng thời cron ngoài
 và scheduler nội bộ nếu không cần. Apps Script có khóa ghi để chống ghi chồng; ma_don chống trùng.
+
+## Tab Tổng hợp (cập nhật Apps Script)
+
+Thay code bằng `src/lib/google-apps-script.js`, Save và Deploy → Manage deployments → Edit → New version → Deploy.
+Không cần thay URL, env hay database. Giao thức vẫn là v3.
+Lần xuất tiếp theo tự tạo Tổng hợp và gộp các tab YYYY-MM-DD hiện có trong file năm.
+Các tab tháng/sản phẩm từ định dạng cũ không được gộp vì khác cấu trúc cột.
+Nếu cần gộp ngay cả khi hôm qua không có đơn, hoặc cập nhật lại toàn bộ Tổng hợp từ các tab ngày:
+chọn hàm `mergeAllDailyReports` trong Apps Script editor và Run. Hàm chạy cho các file
+YEAR_SPREADSHEET_YYYY đang đăng ký, không query database và không sửa các tab ngày.
+Chạy lại không thêm dòng trùng, giữ nguyên 7 cột. Tổng hợp chứa dữ liệu đã xuất,
+không phải tất cả đơn trong database chưa từng được xuất.
+Nếu ghi tab Tổng hợp lỗi sau khi tab ngày đã thành công, request báo lỗi; gọi lại job sẽ sửa đủ cả hai tab.
+Để test, xuất hai ngày khác nhau rồi xác nhận Tổng hợp có tổng số đơn của cả hai ngày;
+chạy lại cùng ngày hoặc đổi trạng thái rồi gửi lại: số dòng không tăng, dữ liệu cập nhật ở cả hai nơi.
