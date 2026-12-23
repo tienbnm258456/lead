@@ -11,9 +11,13 @@ function setup({fail=false,empty=false}={}){
  const api=load('src/app/api/cron/export-sheets/route.ts',{'next/server':{NextResponse},'@/lib/prisma':{prisma},'@/lib/google-sheets':{reportDay:()=>day,exportOrdersToGoogleSheets:async rows=>{sent.push(...rows);return fail?{success:false,error:'quota'}:{success:true,sheetName:day.day,totalRows:rows.length};}}});
  return {call:(secret='test-cron')=>api.GET(new Request('http://localhost',{headers:{'x-cron-secret':secret}})),orders,queries,logs,sent,day};
 }
-test('cron queries only yesterday, all statuses, exports UI names, never marks/deletes on rerun',async()=>{
+test('cron queries yesterday CRM changes plus new orders without CRM timestamp, all statuses, exports UI names, never marks/deletes on rerun',async()=>{
  const s=setup();assert.equal((await s.call()).status,200);await s.call();
- assert.deepEqual(s.queries[0].where,{created_at:{gte:s.day.start,lt:s.day.end}});
+ assert.deepEqual(s.queries[0].where,{OR:[
+   {crm_status_updated_at:{gte:s.day.start,lt:s.day.end}},
+   {crm_status_updated_at:null,created_at:{gte:s.day.start,lt:s.day.end}}
+ ]});
+ assert.equal(s.queries[0].select.crm_status_updated_at,true);
  assert.equal(s.queries[0].select.customer_phone,undefined);assert.equal(s.queries[0].select.delivery_address,undefined);
  assert.equal(s.sent[0].report_product_name,'Kem trên UI');assert.equal(s.orders[0].sheets_exported_at,null);
  assert.equal(s.logs.length,2);

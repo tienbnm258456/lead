@@ -33,7 +33,7 @@
 | 🌐 Quản lý Landing Page | Đăng ký trang LadiPage, cấu hình sản phẩm & gói giá |
 | 💾 Dung lượng | Thống kê DB, dọn dẹp dữ liệu đã xuất, cấu hình cleanup |
 | 🔄 Đồng bộ CRM | Tự động đẩy đơn sang RetailCRM, retry đơn lỗi |
-| 📤 Xuất Google Sheets | Báo cáo đơn tạo hôm trước, 07:00 giờ Việt Nam mỗi ngày |
+| 📤 Xuất Google Sheets | Báo cáo đơn cập nhật trạng thái CRM hôm trước, 07:00 giờ Việt Nam mỗi ngày |
 | 🔐 Xác thực | Đăng nhập, đăng ký, đổi/quên mật khẩu |
 
 ### Luồng hoạt động tổng quan
@@ -472,10 +472,10 @@ Phía dưới trang hiển thị bảng **20 hoạt động gần nhất** gồm
 Hệ thống **tự động** xuất đơn hàng lên Google Sheets theo lịch:
 
 - **Tần suất:** Hằng ngày lúc 07:00:00 giờ Việt Nam; có thể cấu hình HH:mm:ss hoặc chu kỳ giây/phút/giờ để test.
-- **Nội dung:** Tất cả đơn tạo hôm trước, từ 00:00 đến trước 00:00 hôm nay theo UTC+7.
-- **Bố cục:** File theo năm, mỗi ngày một tab YYYY-MM-DD, mỗi đơn một dòng.
+- **Nội dung:** Đơn cập nhật trạng thái CRM hôm trước theo crm_status_updated_at, từ 00:00 đến trước 00:00 hôm nay theo UTC+7; timestamp CRM null thì lấy đơn tạo hôm trước.
+- **Bố cục:** File theo năm cập nhật trạng thái, mỗi ngày một tab YYYY-MM-DD và tab Tổng hợp, mỗi đơn một dòng.
 - **Cột:** ma_don, ngay_tao (UTC), san_pham, trang_thai_crm, dong_bo, tong_tien (UZS), don_test.
-- **Chạy lại:** Cập nhật theo ma_don, không thêm dòng trùng. Không tự cập nhật tab ngày cũ ở ngày chạy sau.
+- **Chạy lại:** Cập nhật theo ma_don, không thêm dòng trùng. Đơn cũ đổi trạng thái được xuất vào tab ngày cập nhật mới và cập nhật dòng trong Tổng hợp cùng năm.
 - **Sau khi xuất:** Không đánh dấu đã xuất, không sửa/xóa đơn. Chỉ ghi nhật ký báo cáo.
 
 Xem hướng dẫn cấu hình và test trong `google_sheets_setup.md`.
@@ -582,7 +582,7 @@ Xem hướng dẫn cấu hình và test trong `google_sheets_setup.md`.
 > - `sheets_exported_at`: Dấu lịch sử của luồng Google Sheets cũ; báo cáo ngày mới không cập nhật dấu này
 
 ### Q: Tôi muốn thay đổi lịch xuất Google Sheets?
-> **A:** Liên hệ kỹ thuật viên để thay đổi biến `SHEETS_EXPORT_TIME` trong file cấu hình `.env`. Mặc định `07:00:00` giờ Việt Nam, xuất đơn tạo ngày hôm trước, mỗi ngày một tab. Xem google_sheets_setup.md.
+> **A:** Liên hệ kỹ thuật viên để thay đổi biến `SHEETS_EXPORT_TIME` trong file cấu hình `.env`. Mặc định `07:00:00` giờ Việt Nam, xuất đơn cập nhật trạng thái CRM ngày hôm trước, mỗi ngày một tab. Xem google_sheets_setup.md.
 
 ### Q: Tải trang admin bị chậm?
 > **A:** Kiểm tra dung lượng DB ở trang **Dung lượng**. Nếu có quá nhiều đơn hàng (>50K), hãy dọn dẹp đơn đã xuất.

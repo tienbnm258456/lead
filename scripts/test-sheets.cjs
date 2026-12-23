@@ -167,3 +167,29 @@ test('summary write failure is returned and replay repairs both tabs without dup
   assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,true);
   assert.equal(file.sheets.get('2026-11-16').rows.length,2);assert.equal(summary.rows.length,3);assert.equal(google.locks(),0);
 });
+
+test('old order appears on each status update day and summary updates its existing row',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const first={...order(1,'2026-10-01T00:00:00Z'),crm_status:'delivering',crm_status_updated_at:'2026-12-20T02:00:00Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([first])).success,true);
+  const next={...first,crm_status:'complete',crm_status_updated_at:'2026-12-21T02:00:00Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,true);
+  const file=[...google.files.values()][0];
+  assert.equal(file.sheets.get('2026-12-20').rows[1][3],'Đang giao hàng');
+  assert.equal(file.sheets.get('2026-12-21').rows[1][3],'Đã giao hàng');
+  assert.equal(file.sheets.get('Tổng hợp').rows.length,2);
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][3],'Đã giao hàng');
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][1],'2026-10-01T00:00:00Z');
+  assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,true);
+  assert.equal(file.sheets.get('2026-12-21').rows.length,2);assert.equal(file.sheets.get('Tổng hợp').rows.length,2);
+});
+test('status date routes by UTC+7 and update year; null timestamp keeps new-order fallback',()=>{
+  const {groupSheetOrders}=loadExporter();
+  const first={...order(1,'2025-10-01T00:00:00Z'),crm_status_updated_at:'2026-12-31T16:59:59Z'};
+  const next={...order(2,'2025-10-01T00:00:00Z'),crm_status_updated_at:'2026-12-31T17:00:00Z'};
+  const groups=groupSheetOrders([first,next]);
+  assert.deepEqual(groups.map(g=>[g.year,g.day]),[[2026,'2026-12-31'],[2027,'2027-01-01']]);
+  assert.equal(groupSheetOrders([{...order(3),crm_status_updated_at:null}])[0].day,'2026-11-15');
+  assert.throws(()=>groupSheetOrders([{...order(4),crm_status_updated_at:'invalid'}]));
+});

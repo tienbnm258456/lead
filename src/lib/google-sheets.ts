@@ -3,7 +3,7 @@ import { getCrmStatusDisplay } from './crm-status-display';
 export const SHEET_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm', 'dong_bo', 'tong_tien', 'don_test'];
 export interface OrderForExport {
   id: number; external_id: string; customer_name: string; total_price: string | number;
-  landing_slug: string | null; crm_status?: string | null; sync_status?: string;
+  landing_slug: string | null; crm_status?: string | null; crm_status_updated_at?: Date | string | null; sync_status?: string;
   items_json?: string; created_at: Date | string; report_product_name?: string;
 }
 export interface SheetDestination {
@@ -32,7 +32,10 @@ export function groupSheetOrders(orders: OrderForExport[]) {
   for (const order of orders) {
     const created = new Date(order.created_at);
     if (!Number.isFinite(created.getTime())) throw new Error('Ngày tạo đơn không hợp lệ: ' + order.external_id);
-    const day = new Date(created.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+    // A status change on an old order belongs to the update day's tab, not its creation day.
+    const changed = order.crm_status_updated_at == null ? created : new Date(order.crm_status_updated_at);
+    if (!Number.isFinite(changed.getTime())) throw new Error('Ngày cập nhật trạng thái không hợp lệ: ' + order.external_id);
+    const day = new Date(changed.getTime() + 7 * 3600000).toISOString().slice(0, 10);
     let tone = '';
     try {
       const items = JSON.parse(order.items_json || '[]');

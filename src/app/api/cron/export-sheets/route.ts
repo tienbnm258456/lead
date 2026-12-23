@@ -1,4 +1,4 @@
-/** Daily report only: yesterday's orders in Vietnam time, never mark or delete orders. */
+/** Daily report only: yesterday's CRM status changes in Vietnam time, never mark or delete orders. */
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { exportOrdersToGoogleSheets, reportDay } from '@/lib/google-sheets';
@@ -14,11 +14,14 @@ export async function GET(request: Request) {
     }
     const { day, start, end } = reportDay();
     const orders = await prisma.order.findMany({
-      where: { created_at: { gte: start, lt: end } }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+      where: { OR: [
+        { crm_status_updated_at: { gte: start, lt: end } },
+        { crm_status_updated_at: null, created_at: { gte: start, lt: end } },
+      ] }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       select: { id: true, external_id: true, created_at: true, landing_slug: true, items_json: true,
-        crm_status: true, sync_status: true, total_price: true, customer_name: true },
+        crm_status: true, crm_status_updated_at: true, sync_status: true, total_price: true, customer_name: true },
     });
-    if (!orders.length) return NextResponse.json({ skipped: true, day, totalOrders: 0, message: 'Không có đơn tạo ngày ' + day });
+    if (!orders.length) return NextResponse.json({ skipped: true, day, totalOrders: 0, message: 'Không có đơn cập nhật trạng thái hoặc đơn mới chưa có thời gian CRM ngày ' + day });
     const pages = await prisma.landingPage.findMany({
       where: { product: { slug: { in: [...new Set(orders.flatMap(o => o.landing_slug ? [o.landing_slug] : []))] } } },
       select: { name: true, product: { select: { slug: true } } },

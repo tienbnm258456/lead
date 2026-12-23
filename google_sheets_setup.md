@@ -2,8 +2,8 @@
 
 ## Luồng chạy
 
-07:00:00 giờ Việt Nam mỗi ngày, server lấy tất cả đơn tạo từ 00:00 hôm trước
-đến trước 00:00 hôm nay (UTC+7). Không lọc trạng thái, nhóm sở hữu hoặc dấu đã xuất.
+07:00:00 giờ Việt Nam mỗi ngày, server lấy đơn có `crm_status_updated_at` từ 00:00 hôm trước
+đến trước 00:00 hôm nay (UTC+7). Đơn mới chưa có timestamp CRM (null) được lấy theo ngày tạo trong cùng khoảng. Không lọc trạng thái, nhóm sở hữu hoặc dấu đã xuất.
 Không cập nhật `exported_at`, `sheets_exported_at`, không sửa/xóa đơn hay log đồng bộ.
 Chỉ ghi activity log EXPORT để theo dõi kết quả.
 Mỗi đơn một dòng, dù có nhiều gói/tùy chọn. File vẫn chia theo năm,
@@ -11,7 +11,7 @@ nhưng tab mới là `YYYY-MM-DD`, chứa tất cả sản phẩm trong ngày.
 Các tab tháng/sản phẩm cũ giữ nguyên. Thêm tab `Tổng hợp` chứa toàn bộ đơn đã báo cáo trong cùng năm. Mỗi lượt chạy ghi vào cả tab ngày và tab Tổng hợp; mã đã có được cập nhật, mã mới nối cuối. Khi nâng cấp, lượt xuất tiếp theo tự gộp các tab ngày cũ vào Tổng hợp một lần.
 
 Bảy cột: `ma_don`, `ngay_tao`, `san_pham`, `trang_thai_crm`, `dong_bo`, `tong_tien`, `don_test`.
-- Ngày tạo là ISO 8601 UTC, còn việc chọn ngày và tên tab theo UTC+7.
+- Cột ngay_tao giữ ngày tạo ban đầu dạng ISO 8601 UTC. Chọn đơn, tên tab và năm file theo ngày cập nhật trạng thái CRM (UTC+7), fallback ngày tạo chỉ khi timestamp CRM null.
 - Tên sản phẩm là tên landing page trên bảng Đơn hàng + tên XML ID/tùy chọn nếu có.
 - Trạng thái CRM dùng cùng mapping giao diện; mã chưa biết giữ nguyên; chưa có là Chờ xác nhận.
 - Đồng bộ: SUCCESS → Thành công; PENDING → Chờ xử lý; FAILED/TIMEOUT → Thất bại.
@@ -19,8 +19,10 @@ Bảy cột: `ma_don`, `ngay_tao`, `san_pham`, `trang_thai_crm`, `dong_bo`, `ton
 - Đơn test: CRM `testy` hoặc tên khách trim/lowercase bằng `test`. Không xuất thông tin khách hàng.
 - Gửi lại cùng ngày sẽ cập nhật dòng theo `ma_don` và thêm dòng chưa có, không nối trùng.
 - Ngày không có đơn: job trả skipped và không tạo tab rỗng.
-- Ngày sau không tự cập nhật trạng thái của ngày trước nữa. Gọi lại trong cùng ngày chạy
-  sẽ đọc lại trạng thái hiện tại của đơn tạo hôm trước.
+- Đơn cũ đổi trạng thái hôm qua được xuất lại vào tab hôm qua; Tổng hợp trong file năm cập nhật cùng ma_don. Tab ngày cũ giữ dữ liệu ở lần xuất trước. Một đơn có thể xuất hiện ở nhiều tab ngày nhưng chỉ một dòng trong Tổng hợp của mỗi năm.
+- Năm mới tạo file theo năm cập nhật; Tổng hợp của năm cũ giữ nguyên, không đồng bộ ngược file năm cũ.
+- Dùng timestamp thay đổi trạng thái từ CRM, không dùng updated_at chung hoặc thời điểm job kiểm tra CRM. Nếu CRM trả timestamp thuộc ngày cũ do webhook đến muộn, job quét hôm qua không tự bắt bù.
+- Đây là trạng thái hiện tại trong DB tại thời điểm xuất, không phải lịch sử mọi lần chuyển trạng thái. Nếu một đơn đổi nhiều lần, chỉ xuất trạng thái mới nhất đang lưu.
 
 ## Cấu hình Apps Script (bắt buộc cập nhật khi chuyển từ v2)
 
@@ -67,14 +69,14 @@ không tự bù nhiều ngày cũ và không tự retry lỗi ở chế độ l�
 
 ## Kiểm thử
 
-1. Dùng database và Apps Script test riêng. Chuẩn bị đơn hôm qua và hôm nay.
+1. Dùng database và Apps Script test riêng. Chuẩn bị đơn có thời gian cập nhật CRM hôm qua và hôm nay, bao gồm đơn tạo từ nhiều ngày trước.
 2. Đặt SHEETS_EXPORT_INTERVAL_SECONDS=30, restart `npm run dev`.
 3. Theo dõi log `[Cron/ExportSheets]`; mở file năm, tab ngày hôm qua.
-4. Kiểm tra chỉ có đơn tạo hôm qua theo UTC+7; 7 cột, không có tên/SĐT/địa chỉ khách.
-5. Chờ chạy lần hai: số dòng giữ nguyên. Đổi trạng thái một đơn test trong DB rồi chạy lại:
+4. Kiểm tra chỉ có đơn cập nhật CRM hôm qua (hoặc đơn mới hôm qua có timestamp CRM null) theo UTC+7; 7 cột, không có tên/SĐT/địa chỉ khách.
+5. Chờ chạy lần hai: số dòng giữ nguyên. Đổi trạng thái một đơn test và giữ timestamp trong ngày hôm qua rồi chạy lại:
    dòng ma_don đó cập nhật, không thêm dòng trùng.
 6. Kiểm tra các dấu xuất và bản ghi đơn không thay đổi.
-7. Kiểm tra ranh giới: hôm qua 00:00 có mặt; hôm nay 00:00 không có mặt.
+7. Kiểm tra ranh giới: crm_status_updated_at hôm qua 00:00 có mặt; hôm nay 00:00 không có mặt. Sau đó chuyển timestamp sang ngày kế tiếp và chạy ở ngày tương ứng: xuất vào tab mới, Tổng hợp chỉ cập nhật dòng cũ.
 8. Kiểm tra đơn CRM testy và tên ` Test ` đều có don_test=1.
 9. Kiểm tra không có đơn hôm qua trả skipped; secret sai trả 401.
 10. Kết thúc test: bỏ tất cả SHEETS_EXPORT_INTERVAL_*, giữ SHEETS_EXPORT_TIME=07:00:00 và restart.
