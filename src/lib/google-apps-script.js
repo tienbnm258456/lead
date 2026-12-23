@@ -1,5 +1,5 @@
 /* Google Apps Script V8 — daily reporting v3. Deploy a NEW web app version after updating. */
-var REPORT_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm', 'dong_bo', 'tong_tien', 'don_test'];
+var REPORT_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm', 'dong_bo', 'tong_tien', 'don_test', 'ngay_cap_nhat'];
 function jsonResponse(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -63,9 +63,9 @@ function handleExport(payload, cfg) {
       !Array.isArray(payload.data) || !payload.data.length || payload.data.length > 1000) throw new Error('Invalid report payload');
   var incoming = new Set();
   payload.data.forEach(function(row) {
-    if (!Array.isArray(row) || row.length !== 7 || typeof row[0] !== 'string' || !row[0] || incoming.has(row[0]) ||
+    if (!Array.isArray(row) || row.length !== 8 || typeof row[0] !== 'string' || !row[0] || incoming.has(row[0]) ||
         row.slice(0, 5).some(function(v) { return typeof v !== 'string'; }) ||
-        typeof row[5] !== 'number' || !Number.isFinite(row[5]) || (row[6] !== 0 && row[6] !== 1)) throw new Error('Invalid report row');
+        typeof row[5] !== 'number' || !Number.isFinite(row[5]) || (row[6] !== 0 && row[6] !== 1) || typeof row[7] !== 'string') throw new Error('Invalid report row');
     incoming.add(row[0]);
   });
   var ss = annualSpreadsheet(payload.year, cfg);
@@ -84,15 +84,25 @@ function handleExport(payload, cfg) {
     rowsInserted: result.rowsInserted, rowsUpdated: result.rowsUpdated,
     spreadsheetUrl: ss.getUrl() + '#gid=' + sheet.getSheetId() };
 }
+/** Append the new timestamp column to the old layout without changing archived rows. */
+function prepareReportSheet(sheet) {
+  if (!sheet.getLastRow()) {
+    sheet.getRange(1, 1, 1, 8).setValues([REPORT_HEADERS]).setFontWeight('bold').setBackground('#334488').setFontColor('#FFFFFF');
+    sheet.setFrozenRows(1);
+    [150, 210, 320, 280, 150, 160, 100, 210].forEach(function(width, i) { sheet.setColumnWidth(i + 1, width); });
+  } else {
+    var headers = sheet.getRange(1, 1, 1, 8).getValues()[0];
+    if (JSON.stringify(headers.slice(0, 7)) === JSON.stringify(REPORT_HEADERS.slice(0, 7)) && headers[7] === '') {
+      sheet.getRange(1, 8, 1, 1).setValues([['ngay_cap_nhat']]).setFontWeight('bold').setBackground('#334488').setFontColor('#FFFFFF');
+      sheet.setColumnWidth(8, 210);
+    } else if (JSON.stringify(headers) !== JSON.stringify(REPORT_HEADERS)) {
+      throw new Error('Header mismatch: ' + sheet.getName());
+    }
+  }
+}
 /** Same key and formatting for both daily tabs and the annual summary. */
 function upsertReportRows(sheet, data) {
-  if (!sheet.getLastRow()) {
-    sheet.getRange(1, 1, 1, 7).setValues([REPORT_HEADERS]).setFontWeight('bold').setBackground('#334488').setFontColor('#FFFFFF');
-    sheet.setFrozenRows(1);
-    [150, 210, 320, 280, 150, 160, 100].forEach(function(width, i) { sheet.setColumnWidth(i + 1, width); });
-  } else if (JSON.stringify(sheet.getRange(1, 1, 1, 7).getValues()[0]) !== JSON.stringify(REPORT_HEADERS)) {
-    throw new Error('Header mismatch: ' + sheet.getName());
-  }
+  prepareReportSheet(sheet);
   var last = sheet.getLastRow();
   var known = new Map();
   if (last > 1) sheet.getRange(2, 1, last - 1, 1).getValues().forEach(function(row, i) {
@@ -113,9 +123,9 @@ function upsertReportRows(sheet, data) {
     var start = updates[i].at;
     var rows = [updates[i++].row];
     while (i < updates.length && updates[i].at === start + rows.length) rows.push(updates[i++].row);
-    sheet.getRange(start, 1, rows.length, 7).setNumberFormat('@');
+    sheet.getRange(start, 1, rows.length, 8).setNumberFormat('@');
     sheet.getRange(start, 6, rows.length, 2).setNumberFormat('0');
-    sheet.getRange(start, 1, rows.length, 7).setValues(rows).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+    sheet.getRange(start, 1, rows.length, 8).setValues(rows).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   }
   return { rowsInserted: appendAt - last - 1, rowsUpdated: data.length - (appendAt - last - 1) };
 }
@@ -129,11 +139,9 @@ function ensureSummary(ss, year, cfg, force) {
     return /^\d{4}-\d{2}-\d{2}$/.test(sheet.getName()) && Number(sheet.getName().slice(0, 4)) === year;
   }).sort(function(a, b) { return a.getName().localeCompare(b.getName()); });
   daily.forEach(function(sheet) {
-    if (JSON.stringify(sheet.getRange(1, 1, 1, 7).getValues()[0]) !== JSON.stringify(REPORT_HEADERS)) {
-      throw new Error('Header mismatch: ' + sheet.getName());
-    }
+    prepareReportSheet(sheet);
     var count = sheet.getLastRow() - 1;
-    if (count > 0) upsertReportRows(summary, sheet.getRange(2, 1, count, 7).getValues());
+    if (count > 0) upsertReportRows(summary, sheet.getRange(2, 1, count, 8).getValues());
   });
   SpreadsheetApp.flush();
   cfg.props.setProperty(key, '1');

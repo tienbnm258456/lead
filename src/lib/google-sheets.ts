@@ -1,6 +1,6 @@
 import { getCrmStatusDisplay } from './crm-status-display';
 
-export const SHEET_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm', 'dong_bo', 'tong_tien', 'don_test'];
+export const SHEET_HEADERS = ['ma_don', 'ngay_tao', 'san_pham', 'trang_thai_crm', 'dong_bo', 'tong_tien', 'don_test', 'ngay_cap_nhat'];
 export interface OrderForExport {
   id: number; external_id: string; customer_name: string; total_price: string | number;
   landing_slug: string | null; crm_status?: string | null; crm_status_updated_at?: Date | string | null; sync_status?: string;
@@ -47,7 +47,8 @@ export function groupSheetOrders(orders: OrderForExport[]) {
     const row: Cell[] = [order.external_id, created.toISOString().replace('.000Z', 'Z'), product,
       getCrmStatusDisplay(order.crm_status).label,
       order.sync_status === 'SUCCESS' ? 'Thành công' : order.sync_status === 'PENDING' ? 'Chờ xử lý' : 'Thất bại',
-      amount, order.crm_status === 'testy' || order.customer_name.trim().toLowerCase() === 'test' ? 1 : 0];
+      amount, order.crm_status === 'testy' || order.customer_name.trim().toLowerCase() === 'test' ? 1 : 0,
+      order.crm_status_updated_at == null ? '' : changed.toISOString().replace('.000Z', 'Z')];
     if (!groups.has(day)) groups.set(day, { year: Number(day.slice(0, 4)), day, data: [] });
     groups.get(day)!.data.push(row);
   }

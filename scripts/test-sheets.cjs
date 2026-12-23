@@ -76,19 +76,19 @@ test('Vietnam midnight/year boundary, yesterday selection and one row per order'
   const groups = groupSheetOrders([order(1, '2026-12-31T16:59:59Z'), order(2, '2026-12-31T17:00:00Z')]);
   assert.deepEqual(groups.map(g => [g.year, g.day]), [[2026, '2026-12-31'], [2027, '2027-01-01']]);
   assert.equal(groups[0].data.length, 1);
-  assert.deepEqual(SHEET_HEADERS, ['ma_don','ngay_tao','san_pham','trang_thai_crm','dong_bo','tong_tien','don_test']);
+  assert.deepEqual(SHEET_HEADERS, ['ma_don','ngay_tao','san_pham','trang_thai_crm','dong_bo','tong_tien','don_test','ngay_cap_nhat']);
 });
-test('seven columns, no customer PII, full UZS, UI labels, test flags and malformed failed orders', () => {
+test('eight columns, no customer PII, full UZS, UI labels, test flags and malformed failed orders', () => {
   const { groupSheetOrders } = loadExporter();
   const a = order(1); const items = JSON.parse(a.items_json); items[0].tone='Ivory White'; a.items_json=JSON.stringify(items);
   const b = {...order(2), crm_status:'testy', sync_status:'FAILED'};
   const c = {...order(3), customer_name:' Test ', crm_status:'unknown', sync_status:'TIMEOUT', items_json:'bad'};
   const d = {...order(4), crm_status:null, sync_status:'PENDING'};
   const rows=groupSheetOrders([a,b,c,d])[0].data;
-  assert.deepEqual(rows[0], ['SAMPLE-1','2026-11-15T00:00:00Z','Đai lưng · Ivory White','Đã giao hàng','Thành công',878000,0]);
+  assert.deepEqual(rows[0], ['SAMPLE-1','2026-11-15T00:00:00Z','Đai lưng · Ivory White','Đã giao hàng','Thành công',878000,0,'']);
   assert.equal(rows[1][6],1); assert.equal(rows[2][6],1); assert.equal(rows[2][3],'unknown');
   assert.equal(rows[2][4],'Thất bại'); assert.equal(rows[3][3],'Chờ xác nhận'); assert.equal(rows[3][4],'Chờ xử lý');
-  assert.ok(rows.every(r=>r.length===7));
+  assert.ok(rows.every(r=>r.length===8));
   assert.ok(!JSON.stringify(rows).includes('0977700000')); assert.ok(!JSON.stringify(rows).includes('Nguyễn Văn A'));
 });
 test('real Apps Script: daily tab for all products, rerun updates status/total and inserts without duplicates', async () => {
@@ -97,7 +97,7 @@ test('real Apps Script: daily tab for all products, rerun updates status/total a
   const rows=[order(1),order(2,undefined,'Kem','kem')];
   assert.equal((await exporter.exportOrdersToGoogleSheets(rows)).totalRows,2);
   const sheet=[...google.files.values()][0].sheets.get('2026-11-15');
-  assert.equal(sheet.rows.length,3); assert.equal(sheet.rows[0].length,7);
+  assert.equal(sheet.rows.length,3); assert.equal(sheet.rows[0].length,8);
   const changed={...rows[0],crm_status:'testy',total_price:999000};
   assert.equal((await exporter.exportOrdersToGoogleSheets([changed,rows[1],order(3)])).success,true);
   assert.equal(sheet.rows.length,4); assert.equal(sheet.rows[1][3],'Đơn thử nghiệm');
@@ -220,4 +220,32 @@ test('bootstrap current DB state wins over existing old daily snapshots',async()
   assert.deepEqual([...file.sheets.keys()],before);
   assert.equal(file.sheets.get('Tổng hợp').rows[1][3],'Đã giao hàng');
   assert.equal(file.sheets.get('2026-11-15').rows[1][3],'Đang giao hàng');
+});
+
+test('ngay_cap_nhat is CRM status time in UTC for daily and bootstrap, absent timestamp stays blank',async()=>{
+  settings(); const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const updated={...order(1),crm_status_updated_at:'2026-12-20T10:30:00+05:00'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([updated])).success,true);
+  const file=[...google.files.values()][0];
+  assert.equal(file.sheets.get('2026-12-20').rows[1][7],'2026-12-20T05:30:00Z');
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][7],'2026-12-20T05:30:00Z');
+  assert.equal((await exporter.exportOrdersToGoogleSheets([updated,{...order(2),crm_status_updated_at:null}],{summaryYear:2026})).success,true);
+  assert.equal(file.sheets.get('Tổng hợp').rows[2][7],'');
+});
+test('old seven-column daily and summary tabs upgrade without losing data or creating duplicates',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  await exporter.exportOrdersToGoogleSheets([order(1),order(2)]);
+  const file=[...google.files.values()][0];
+  for(const sheet of file.sheets.values())sheet.rows.forEach(row=>row.splice(7));
+  const before=JSON.stringify(file.sheets.get('2026-11-15').rows);
+  google.context.mergeAllDailyReports();
+  const day=file.sheets.get('2026-11-15');const summary=file.sheets.get('Tổng hợp');
+  assert.equal(day.rows[0][7],'ngay_cap_nhat');assert.equal(summary.rows[0][7],'ngay_cap_nhat');
+  assert.equal(JSON.stringify(day.rows.map(row=>row.slice(0,7))),before);
+  const updated={...order(1),crm_status_updated_at:'2026-11-15T04:00:00Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([updated])).success,true);
+  assert.equal(day.rows.length,3);assert.equal(summary.rows.length,3);
+  assert.equal(day.rows[1][7],'2026-11-15T04:00:00Z');assert.equal(summary.rows[1][7],'2026-11-15T04:00:00Z');
 });

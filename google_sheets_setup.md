@@ -10,7 +10,7 @@ Mỗi đơn một dòng, dù có nhiều gói/tùy chọn. File vẫn chia theo 
 nhưng tab mới là `YYYY-MM-DD`, chứa tất cả sản phẩm trong ngày.
 Các tab tháng/sản phẩm cũ giữ nguyên. Thêm tab `Tổng hợp` chứa toàn bộ đơn đã báo cáo trong cùng năm. Mỗi lượt chạy ghi vào cả tab ngày và tab Tổng hợp; mã đã có được cập nhật, mã mới nối cuối. Khi nâng cấp, lượt xuất tiếp theo tự gộp các tab ngày cũ vào Tổng hợp một lần.
 
-Bảy cột: `ma_don`, `ngay_tao`, `san_pham`, `trang_thai_crm`, `dong_bo`, `tong_tien`, `don_test`.
+Tám cột: `ma_don`, `ngay_tao`, `san_pham`, `trang_thai_crm`, `dong_bo`, `tong_tien`, `don_test`, `ngay_cap_nhat`.
 - Cột ngay_tao giữ ngày tạo ban đầu dạng ISO 8601 UTC. Chọn đơn, tên tab và năm file theo ngày cập nhật trạng thái CRM (UTC+7), fallback ngày tạo chỉ khi timestamp CRM null.
 - Tên sản phẩm là tên landing page trên bảng Đơn hàng + tên XML ID/tùy chọn nếu có.
 - Trạng thái CRM dùng cùng mapping giao diện; mã chưa biết giữ nguyên; chưa có là Chờ xác nhận.
@@ -72,7 +72,7 @@ không tự bù nhiều ngày cũ và không tự retry lỗi ở chế độ l�
 1. Dùng database và Apps Script test riêng. Chuẩn bị đơn có thời gian cập nhật CRM hôm qua và hôm nay, bao gồm đơn tạo từ nhiều ngày trước.
 2. Đặt SHEETS_EXPORT_INTERVAL_SECONDS=30, restart `npm run dev`.
 3. Theo dõi log `[Cron/ExportSheets]`; mở file năm, tab ngày hôm qua.
-4. Kiểm tra chỉ có đơn cập nhật CRM hôm qua (hoặc đơn mới hôm qua có timestamp CRM null) theo UTC+7; 7 cột, không có tên/SĐT/địa chỉ khách.
+4. Kiểm tra chỉ có đơn cập nhật CRM hôm qua (hoặc đơn mới hôm qua có timestamp CRM null) theo UTC+7; 8 cột, không có tên/SĐT/địa chỉ khách.
 5. Chờ chạy lần hai: số dòng giữ nguyên. Đổi trạng thái một đơn test và giữ timestamp trong ngày hôm qua rồi chạy lại:
    dòng ma_don đó cập nhật, không thêm dòng trùng.
 6. Kiểm tra các dấu xuất và bản ghi đơn không thay đổi.
@@ -107,7 +107,7 @@ Các tab tháng/sản phẩm từ định dạng cũ không được gộp vì k
 Nếu cần gộp ngay cả khi hôm qua không có đơn, hoặc cập nhật lại toàn bộ Tổng hợp từ các tab ngày:
 chọn hàm `mergeAllDailyReports` trong Apps Script editor và Run. Hàm chạy cho các file
 YEAR_SPREADSHEET_YYYY đang đăng ký, không query database và không sửa các tab ngày.
-Chạy lại không thêm dòng trùng, giữ nguyên 7 cột. Tổng hợp chứa dữ liệu đã xuất,
+Chạy lại không thêm dòng trùng, giữ nguyên 8 cột. Tổng hợp chứa dữ liệu đã xuất,
 không phải tất cả đơn trong database chưa từng được xuất.
 Nếu ghi tab Tổng hợp lỗi sau khi tab ngày đã thành công, request báo lỗi; gọi lại job sẽ sửa đủ cả hai tab.
 Để test, xuất hai ngày khác nhau rồi xác nhận Tổng hợp có tổng số đơn của cả hai ngày;
@@ -156,3 +156,12 @@ Kiểm tra Tổng hợp chứa đơn từ nhiều năm cũ trong file năm hiệ
 Chạy lại không tăng số dòng trùng; sau đó job ngày cập nhật đơn cũ theo ma_don như bình thường.
 Khi sang năm mới, job ngày tiếp tục chia file theo năm cập nhật trạng thái;
 không tự sao chép toàn bộ Tổng hợp năm trước sang năm mới.
+
+## Cột ngay_cap_nhat
+
+Cột H `ngay_cap_nhat` là crm_status_updated_at dạng ISO 8601 UTC, ví dụ 2026-12-20T05:30:00Z.
+Đơn chưa có timestamp CRM để trống, không lấy ngày tạo hay giờ chạy job thay thế.
+Áp dụng cả xuất ngày lẫn bootstrap Tổng hợp. Cập nhật ứng dụng và deploy New version Apps Script.
+Script tự bổ sung cột H khi truy cập tab cũ đúng định dạng 7 cột; dữ liệu A–G giữ nguyên.
+Các dòng cũ chưa được gửi lại giữ trống cột mới vì không thể dựng chính xác timestamp từ Sheet cũ.
+Muốn điền ngày cập nhật hiện có cho toàn bộ Tổng hợp, chạy lại bootstrap; không tạo tab ngày lịch sử.

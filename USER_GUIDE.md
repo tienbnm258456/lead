@@ -474,7 +474,7 @@ Hệ thống **tự động** xuất đơn hàng lên Google Sheets theo lịch:
 - **Tần suất:** Hằng ngày lúc 07:00:00 giờ Việt Nam; có thể cấu hình HH:mm:ss hoặc chu kỳ giây/phút/giờ để test.
 - **Nội dung:** Đơn cập nhật trạng thái CRM hôm trước theo crm_status_updated_at, từ 00:00 đến trước 00:00 hôm nay theo UTC+7; timestamp CRM null thì lấy đơn tạo hôm trước.
 - **Bố cục:** File theo năm cập nhật trạng thái, mỗi ngày một tab YYYY-MM-DD và tab Tổng hợp, mỗi đơn một dòng.
-- **Cột:** ma_don, ngay_tao (UTC), san_pham, trang_thai_crm, dong_bo, tong_tien (UZS), don_test.
+- **Cột:** ma_don, ngay_tao (UTC), san_pham, trang_thai_crm, dong_bo, tong_tien (UZS), don_test, ngay_cap_nhat (thời điểm đổi trạng thái CRM theo UTC).
 - **Chạy lại:** Cập nhật theo ma_don, không thêm dòng trùng. Đơn cũ đổi trạng thái được xuất vào tab ngày cập nhật mới và cập nhật dòng trong Tổng hợp cùng năm.
 - **Sau khi xuất:** Không đánh dấu đã xuất, không sửa/xóa đơn. Chỉ ghi nhật ký báo cáo.
 
