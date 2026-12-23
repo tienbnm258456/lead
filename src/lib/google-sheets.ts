@@ -54,23 +54,26 @@ export function groupSheetOrders(orders: OrderForExport[]) {
   return [...groups.values()];
 }
 /** One row per order. No database updates or export markers. */
-export async function exportOrdersToGoogleSheets(orders: OrderForExport[]): Promise<SheetExportResult> {
+export async function exportOrdersToGoogleSheets(orders: OrderForExport[], options?: { summaryYear: number }): Promise<SheetExportResult> {
   try {
     const { url, secret } = config();
     const destinations: SheetDestination[] = [];
-    for (const group of groupSheetOrders(orders)) {
+    const daily = groupSheetOrders(orders);
+    const groups = options ? [{ year: options.summaryYear, day: null,
+      data: daily.flatMap(group => group.data) }] : daily;
+    for (const group of groups) {
       let destination: SheetDestination | undefined;
       for (let offset = 0; offset < group.data.length; offset += 1000) {
         const data = group.data.slice(offset, offset + 1000);
         const response = await fetch(url, {
           method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ protocolVersion: 3, action: 'export', secret, year: group.year,
+          body: JSON.stringify({ protocolVersion: 3, action: options ? 'bootstrap' : 'export', secret, year: group.year,
             day: group.day, headers: SHEET_HEADERS, data }), signal: AbortSignal.timeout(300000),
         });
         if (!response.ok) throw new Error('Apps Script HTTP ' + response.status);
         const result = await response.json();
         if (result.success !== true || result.protocolVersion !== 3 || result.year !== group.year ||
-            result.day !== group.day || result.acceptedRows !== data.length || !result.spreadsheetUrl || result.sheetName !== group.day) {
+            result.day !== group.day || result.acceptedRows !== data.length || !result.spreadsheetUrl || result.sheetName !== (options ? 'Tổng hợp' : group.day)) {
           throw new Error(result.error || 'Apps Script chưa cập nhật v3 hoặc xác nhận dữ liệu không khớp');
         }
         destination = { year: group.year, sheetName: result.sheetName, spreadsheetUrl: result.spreadsheetUrl,

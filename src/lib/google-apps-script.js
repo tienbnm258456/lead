@@ -27,7 +27,7 @@ function doPost(e) {
     if (payload.protocolVersion !== 3) throw new Error('Expected export protocolVersion 3');
     var cfg = settings();
     if (payload.action === 'ping') return jsonResponse({ success: true, protocolVersion: 3, spreadsheetTitle: cfg.prefix });
-    if (payload.action !== 'export') throw new Error('Unknown action');
+    if (payload.action !== 'export' && payload.action !== 'bootstrap') throw new Error('Unknown action');
     lock = LockService.getScriptLock();
     if (!lock.tryLock(30000)) throw new Error('Export busy; retry later');
     return jsonResponse(handleExport(payload, cfg));
@@ -53,11 +53,12 @@ function annualSpreadsheet(year, cfg) {
 }
 
 function handleExport(payload, cfg) {
+  var bootstrap = payload.action === 'bootstrap';
   if (!Number.isInteger(payload.year) || payload.year < 1900 || payload.year > 9999 ||
-      typeof payload.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.day) ||
+      (!bootstrap && (typeof payload.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.day) ||
       Number(payload.day.slice(0, 4)) !== payload.year ||
       !Number.isFinite(Date.parse(payload.day + 'T00:00:00Z')) ||
-      new Date(payload.day + 'T00:00:00Z').toISOString().slice(0, 10) !== payload.day ||
+      new Date(payload.day + 'T00:00:00Z').toISOString().slice(0, 10) !== payload.day)) ||
       JSON.stringify(payload.headers) !== JSON.stringify(REPORT_HEADERS) ||
       !Array.isArray(payload.data) || !payload.data.length || payload.data.length > 1000) throw new Error('Invalid report payload');
   var incoming = new Set();
@@ -68,12 +69,17 @@ function handleExport(payload, cfg) {
     incoming.add(row[0]);
   });
   var ss = annualSpreadsheet(payload.year, cfg);
-  var sheet = ss.getSheetByName(payload.day) || ss.insertSheet(payload.day);
+  // Backfill old day tabs before loading current DB state, so old snapshots cannot replace the seed.
+  if (bootstrap) ensureSummary(ss, payload.year, cfg, false);
+  var tabName = bootstrap ? 'Tổng hợp' : payload.day;
+  var sheet = ss.getSheetByName(tabName) || ss.insertSheet(tabName);
   var result = upsertReportRows(sheet, payload.data);
-  ensureSummary(ss, payload.year, cfg, false);
-  upsertReportRows(ss.getSheetByName('Tổng hợp'), payload.data);
+  if (!bootstrap) {
+    ensureSummary(ss, payload.year, cfg, false);
+    upsertReportRows(ss.getSheetByName('Tổng hợp'), payload.data);
+  }
   SpreadsheetApp.flush();
-  return { success: true, protocolVersion: 3, year: payload.year, day: payload.day,
+  return { success: true, protocolVersion: 3, year: payload.year, day: bootstrap ? null : payload.day,
     sheetName: sheet.getName(), acceptedRows: payload.data.length,
     rowsInserted: result.rowsInserted, rowsUpdated: result.rowsUpdated,
     spreadsheetUrl: ss.getUrl() + '#gid=' + sheet.getSheetId() };

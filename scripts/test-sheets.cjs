@@ -193,3 +193,31 @@ test('status date routes by UTC+7 and update year; null timestamp keeps new-orde
   assert.equal(groupSheetOrders([{...order(3),crm_status_updated_at:null}])[0].day,'2026-11-15');
   assert.throws(()=>groupSheetOrders([{...order(4),crm_status_updated_at:'invalid'}]));
 });
+
+test('bootstrap imports all historical dates only into current-year summary; daily job continues upserting',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const data=[order(1,'2024-01-01T00:00:00Z'),order(2,'2025-06-01T00:00:00Z')];
+  const result=await exporter.exportOrdersToGoogleSheets(data,{summaryYear:2026});
+  assert.equal(result.success,true);assert.equal(result.totalRows,2);assert.equal(result.sheetName,'Tổng hợp');
+  assert.equal(google.files.size,1);const file=[...google.files.values()][0];
+  assert.deepEqual([...file.sheets.keys()],['Tổng hợp']);assert.equal(file.sheets.get('Tổng hợp').rows.length,3);
+  assert.equal((await exporter.exportOrdersToGoogleSheets(data,{summaryYear:2026})).success,true);
+  assert.equal(file.sheets.get('Tổng hợp').rows.length,3);
+  const change={...data[0],crm_status:'complete',crm_status_updated_at:'2026-12-20T00:00:00Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([change])).success,true);
+  assert.equal(file.sheets.get('Tổng hợp').rows.length,3);
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][3],'Đã giao hàng');
+  assert.equal(file.sheets.get('2026-12-20').rows.length,2);
+});
+test('bootstrap current DB state wins over existing old daily snapshots',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  await exporter.exportOrdersToGoogleSheets([{...order(1),crm_status:'delivering'}]);
+  const file=[...google.files.values()][0];google.props.delete('REPORT_SUMMARY_READY_2026');
+  const before=[...file.sheets.keys()];
+  assert.equal((await exporter.exportOrdersToGoogleSheets([{...order(1),crm_status:'complete'}],{summaryYear:2026})).success,true);
+  assert.deepEqual([...file.sheets.keys()],before);
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][3],'Đã giao hàng');
+  assert.equal(file.sheets.get('2026-11-15').rows[1][3],'Đang giao hàng');
+});

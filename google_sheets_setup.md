@@ -112,3 +112,47 @@ không phải tất cả đơn trong database chưa từng được xuất.
 Nếu ghi tab Tổng hợp lỗi sau khi tab ngày đã thành công, request báo lỗi; gọi lại job sẽ sửa đủ cả hai tab.
 Để test, xuất hai ngày khác nhau rồi xác nhận Tổng hợp có tổng số đơn của cả hai ngày;
 chạy lại cùng ngày hoặc đổi trạng thái rồi gửi lại: số dòng không tăng, dữ liệu cập nhật ở cả hai nơi.
+
+## Nạp toàn bộ đơn lịch sử vào Tổng hợp của năm hiện tại
+
+API mới `POST /api/orders/export-sheets/bootstrap` yêu cầu đăng nhập Admin tổng (role ADMIN).
+Luồng này chỉ đọc toàn bộ đơn còn trong DB, không lọc ngày/trạng thái/nhóm/dấu xuất,
+không sửa đơn hay đánh dấu đã xuất. Chỉ ghi tab Tổng hợp của năm hiện tại theo UTC+7,
+không tạo tab ngày lịch sử; trạng thái là dữ liệu hiện tại lúc đọc từng lô.
+Không tự chạy khi restart hoặc theo lịch. Mỗi request đọc/gửi tối đa 500 đơn.
+Lượt đầu chốt ID tối đa để các đơn mới đến không kéo dài quá trình; các lượt sau
+sử dụng nextCursor giữ nguyên file năm, kể cả nếu quá trình chạy qua giao thừa.
+Chạy lại từ đầu an toàn nhờ upsert ma_don. Không xóa những dòng đã có trên Sheet.
+
+Bắt buộc cập nhật TOÀN BỘ Apps Script và Deploy New version để hỗ trợ action bootstrap,
+sau đó build/restart ứng dụng. URL, secret và database không thay đổi.
+
+Cách chạy từ trình duyệt sau khi đăng nhập Admin tổng, tại trang Lead Admin:
+Mở F12 → Console, chạy đoạn sau (có thể dùng trong local với deployment test):
+
+```javascript
+(async () => {
+  let cursor = null;
+  let total = 0;
+  for (;;) {
+    const response = await fetch('/api/orders/export-sheets/bootstrap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cursor }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'Nạp dữ liệu lỗi; có thể chạy lại từ đầu');
+    total += data.totalRows;
+    console.log({ total, ...data });
+    if (data.done) break;
+    cursor = data.nextCursor;
+  }
+})();
+```
+
+Hoặc trong Postman dùng cookie đăng nhập Admin, POST body `{}` lần đầu;
+chưa done thì POST `{ "cursor": <nextCursor từ phản hồi trước> }` đến khi done=true.
+Không dùng CRON_SECRET thay quyền đăng nhập ở API này.
+Kiểm tra Tổng hợp chứa đơn từ nhiều năm cũ trong file năm hiện tại, không có tab ngày cũ mới tạo.
+Chạy lại không tăng số dòng trùng; sau đó job ngày cập nhật đơn cũ theo ma_don như bình thường.
+Khi sang năm mới, job ngày tiếp tục chia file theo năm cập nhật trạng thái;
+không tự sao chép toàn bộ Tổng hợp năm trước sang năm mới.
