@@ -33,7 +33,7 @@
 | 🌐 Quản lý Landing Page | Đăng ký trang LadiPage, cấu hình sản phẩm & gói giá |
 | 💾 Dung lượng | Thống kê DB, dọn dẹp dữ liệu đã xuất, cấu hình cleanup |
 | 🔄 Đồng bộ CRM | Tự động đẩy đơn sang RetailCRM, retry đơn lỗi |
-| 📤 Xuất Google Sheets | Tự động xuất data lên Google Sheets mỗi 2 tháng |
+| 📤 Xuất Google Sheets | Báo cáo đơn tạo hôm trước, 07:00 giờ Việt Nam mỗi ngày |
 | 🔐 Xác thực | Đăng nhập, đăng ký, đổi/quên mật khẩu |
 
 ### Luồng hoạt động tổng quan
@@ -471,12 +471,14 @@ Phía dưới trang hiển thị bảng **20 hoạt động gần nhất** gồm
 
 Hệ thống **tự động** xuất đơn hàng lên Google Sheets theo lịch:
 
-- **Tần suất:** Mỗi 2 tháng (tháng chẵn: T2, T4, T6, T8, T10, T12)
-- **Thời điểm:** Ngày mùng 1 lúc 00:00 (nếu miss sẽ bắt kịp những ngày sau)
-- **Nội dung:** Tất cả đơn chưa xuất Google Sheets (`sheets_exported_at = null`)
-- **Sau khi xuất thành công:** Tự động dọn dẹp đơn đã xuất khỏi DB
+- **Tần suất:** Hằng ngày lúc 07:00:00 giờ Việt Nam; có thể cấu hình HH:mm:ss hoặc chu kỳ giây/phút/giờ để test.
+- **Nội dung:** Tất cả đơn tạo hôm trước, từ 00:00 đến trước 00:00 hôm nay theo UTC+7.
+- **Bố cục:** File theo năm, mỗi ngày một tab YYYY-MM-DD, mỗi đơn một dòng.
+- **Cột:** ma_don, ngay_tao (UTC), san_pham, trang_thai_crm, dong_bo, tong_tien (UZS), don_test.
+- **Chạy lại:** Cập nhật theo ma_don, không thêm dòng trùng. Không tự cập nhật tab ngày cũ ở ngày chạy sau.
+- **Sau khi xuất:** Không đánh dấu đã xuất, không sửa/xóa đơn. Chỉ ghi nhật ký báo cáo.
 
-> 💡 **Lưu ý:** Quá trình này hoàn toàn tự động, admin không cần thao tác gì. Dữ liệu được lưu an toàn trên Google Sheets trước khi xóa khỏi DB.
+Xem hướng dẫn cấu hình và test trong `google_sheets_setup.md`.
 
 ---
 
@@ -569,18 +571,18 @@ Hệ thống **tự động** xuất đơn hàng lên Google Sheets theo lịch:
 > **A:** Có, bạn có thể xóa từng đơn hoặc xóa hàng loạt trong trang **Đơn hàng**. Tuy nhiên, chức năng **Dọn dẹp** ở trang Dung lượng chỉ xóa đơn **đã xuất**.
 
 ### Q: Xuất Google Sheets tự động có cần tôi làm gì không?
-> **A:** Không. Hệ thống chạy tự động mỗi 2 tháng. Sau khi xuất thành công, dữ liệu cũ tự động được dọn dẹp khỏi DB.
+> **A:** Không. Hệ thống chạy 07:00 giờ Việt Nam mỗi ngày, chỉ làm báo cáo, không đánh dấu hoặc xóa đơn.
 
 ### Q: Tôi thấy DB phình to, làm sao?
-> **A:** Vào trang **Dung lượng** → kiểm tra số đơn đã xuất → nhấn **Dọn dẹp** để xóa đơn đã xuất. Hoặc chờ hệ thống tự dọn sau lần xuất Google Sheets tiếp theo.
+> **A:** Vào trang **Dung lượng** → kiểm tra số đơn đã xuất → nhấn **Dọn dẹp** để xóa đơn đã xuất. Báo cáo Google Sheets không tự xóa hoặc đánh dấu đơn đủ điều kiện dọn dẹp.
 
 ### Q: Khi nào đơn được đánh dấu "đã xuất"?
-> **A:** Có 2 loại đánh dấu:
+> **A:** Dấu xuất gồm:
 > - `exported_at`: Khi admin nhấn **Xuất Excel** trên trang đơn hàng
-> - `sheets_exported_at`: Khi hệ thống tự động xuất lên **Google Sheets**
+> - `sheets_exported_at`: Dấu lịch sử của luồng Google Sheets cũ; báo cáo ngày mới không cập nhật dấu này
 
 ### Q: Tôi muốn thay đổi lịch xuất Google Sheets?
-> **A:** Liên hệ kỹ thuật viên để thay đổi biến `SHEETS_EXPORT_MONTHS` trong file cấu hình `.env`. Mặc định: `2,4,6,8,10,12` (tháng chẵn).
+> **A:** Liên hệ kỹ thuật viên để thay đổi biến `SHEETS_EXPORT_TIME` trong file cấu hình `.env`. Mặc định `07:00:00` giờ Việt Nam, xuất đơn tạo ngày hôm trước, mỗi ngày một tab. Xem google_sheets_setup.md.
 
 ### Q: Tải trang admin bị chậm?
 > **A:** Kiểm tra dung lượng DB ở trang **Dung lượng**. Nếu có quá nhiều đơn hàng (>50K), hãy dọn dẹp đơn đã xuất.

@@ -18,7 +18,7 @@ function loadExporter(fetch) {
 function order(id, date = '2026-11-15T00:00:00Z', productName = 'Đai lưng', slug = 'dai-lung') {
   return { id, external_id: 'SAMPLE-' + id, customer_name: 'Nguyễn Văn A', customer_phone: '0977700000', delivery_address: 'Địa chỉ thử nghiệm',
     created_at: date, total_price: 878000, selected_package: '1+1 | 2+2', selected_size: 'S | L', landing_slug: slug,
-    crm_status: 'complete', retailcrm_id: null, url_page: 'https://example.test/vc-cream.store',
+    sync_status: 'SUCCESS', report_product_name: productName, crm_status: 'complete', retailcrm_id: null, url_page: 'https://example.test/vc-cream.store',
     items_json: JSON.stringify([{ xmlId: '3B5ggmZQg35w2QgJWnoZ21', productName, variantLabel: 'Gói 1+1', quantity: 1, initialPrice: 299000, deliveryFee: 50000 },
       { xmlId: '3B5ggmZQg35w2QgJWnoZ21', productName, variantLabel: 'Gói 2+2', quantity: 1, initialPrice: 529000, deliveryFee: 0 }]) };
 }
@@ -66,133 +66,64 @@ function mockGoogle() {
   return { files, props, send, context, locks: () => locks };
 }
 const settings = () => { process.env.GOOGLE_APPS_SCRIPT_URL = 'https://example.test/exec'; process.env.GOOGLE_APPS_SCRIPT_SECRET = 'test-secret'; };
-test('year/month follows Bangkok order date, not execution time or UTC year', () => {
+test('Vietnam midnight/year boundary, yesterday selection and one row per order', () => {
+  const { reportDay, groupSheetOrders, SHEET_HEADERS } = loadExporter();
+  const day = reportDay(new Date('2027-01-01T00:00:00Z'));
+  assert.equal(day.day, '2026-12-31');
+  assert.equal(day.start.toISOString(), '2026-12-30T17:00:00.000Z');
+  assert.equal(day.end.toISOString(), '2026-12-31T17:00:00.000Z');
+  const groups = groupSheetOrders([order(1, '2026-12-31T16:59:59Z'), order(2, '2026-12-31T17:00:00Z')]);
+  assert.deepEqual(groups.map(g => [g.year, g.day]), [[2026, '2026-12-31'], [2027, '2027-01-01']]);
+  assert.equal(groups[0].data.length, 1);
+  assert.deepEqual(SHEET_HEADERS, ['ma_don','ngay_tao','san_pham','trang_thai_crm','dong_bo','tong_tien','don_test']);
+});
+test('seven columns, no customer PII, full UZS, UI labels, test flags and malformed failed orders', () => {
   const { groupSheetOrders } = loadExporter();
-  const groups = groupSheetOrders([order(1, '2026-12-31T16:59:59Z'), order(2, '2026-12-31T17:00:00Z')], 'Asia/Bangkok');
-  assert.deepEqual(groups.map(g => [g.year, g.month]), [[2026, '12'], [2027, '01']]);
+  const a = order(1); const items = JSON.parse(a.items_json); items[0].tone='Ivory White'; a.items_json=JSON.stringify(items);
+  const b = {...order(2), crm_status:'testy', sync_status:'FAILED'};
+  const c = {...order(3), customer_name:' Test ', crm_status:'unknown', sync_status:'TIMEOUT', items_json:'bad'};
+  const d = {...order(4), crm_status:null, sync_status:'PENDING'};
+  const rows=groupSheetOrders([a,b,c,d])[0].data;
+  assert.deepEqual(rows[0], ['SAMPLE-1','2026-11-15T00:00:00Z','Đai lưng · Ivory White','Đã giao hàng','Thành công',878000,0]);
+  assert.equal(rows[1][6],1); assert.equal(rows[2][6],1); assert.equal(rows[2][3],'unknown');
+  assert.equal(rows[2][4],'Thất bại'); assert.equal(rows[3][3],'Chờ xác nhận'); assert.equal(rows[3][4],'Chờ xử lý');
+  assert.ok(rows.every(r=>r.length===7));
+  assert.ok(!JSON.stringify(rows).includes('0977700000')); assert.ok(!JSON.stringify(rows).includes('Nguyễn Văn A'));
 });
-test('batches limit actual rows, keep whole orders and reject malformed items', () => {
-  const { groupSheetOrders, sheetBatches } = loadExporter();
-  const group = groupSheetOrders([order(1), order(2), order(3)])[0];
-  assert.deepEqual(sheetBatches(group, 4).map(b => [b.data.length, b.orderIds]), [[4, [1, 2]], [2, [3]]]);
-  assert.throws(() => sheetBatches(group, 1));
-  assert.throws(() => groupSheetOrders([{ ...order(1), items_json: 'bad' }]));
+test('real Apps Script: daily tab for all products, rerun updates status/total and inserts without duplicates', async () => {
+  settings(); const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const rows=[order(1),order(2,undefined,'Kem','kem')];
+  assert.equal((await exporter.exportOrdersToGoogleSheets(rows)).totalRows,2);
+  const sheet=[...google.files.values()][0].sheets.get('2026-11-15');
+  assert.equal(sheet.rows.length,3); assert.equal(sheet.rows[0].length,7);
+  const changed={...rows[0],crm_status:'testy',total_price:999000};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([changed,rows[1],order(3)])).success,true);
+  assert.equal(sheet.rows.length,4); assert.equal(sheet.rows[1][3],'Đơn thử nghiệm');
+  assert.equal(sheet.rows[1][5],999000); assert.equal(sheet.rows[1][6],1);
+  assert.equal(new Set(sheet.rows.slice(1).map(r=>r[0])).size,3); assert.equal(google.locks(),0);
 });
-test('backend + real Apps Script: preserve names, create yearly files, route product tabs, dedupe retry', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, request) => ({ ok: true, json: async () => google.send(JSON.parse(request.body)) }));
-  const data = [order(1), order(2, '2026-12-15T00:00:00Z', 'Kem', 'kem'), order(3, '2027-01-15T00:00:00Z')];
-  const ack = [];
-  const result = await exporter.exportOrdersToGoogleSheets(data, undefined, async ids => ack.push(...ids));
-  assert.equal(result.success, true); assert.equal(result.totalRows, 6);
-  assert.equal(google.files.size, 2); assert.deepEqual(ack, [1, 2, 3]);
-  assert.deepEqual(result.destinations.map(d => d.sheetName), ['2026-11_Dai-lung', '2026-12_Kem', '2027-01_Dai-lung']);
-  const first = [...google.files.values()][0].sheets.get('2026-11_Dai-lung');
-  const summary = [...google.files.values()][0].sheets.get('Tổng đơn theo ngày');
-  assert.deepEqual(summary.rows, [['Ngày đặt hàng', 'Tổng đơn hàng'], ['15/11/2026', 1], ['15/12/2026', 1]]);
-  assert.equal(first.rows[1][7], 'Đã giao hàng');
-  assert.equal(first.rows[1][0], 'Nguyễn Văn A'); assert.equal(first.rows[1][1], '0977700000');
-  assert.equal(first.rows[1][16], 'https://example.test/vc-cream.store');
-  assert.equal(first.rows[1][17], '3B5ggmZQg35w2QgJWnoZ21');
-  assert.equal(first.rows[1][12], 878000); assert.equal(first.rows[2][12], 0);
-  assert.equal(first.rows[0][18], '_ExportRowId');
-  assert.equal((await exporter.exportOrdersToGoogleSheets(data)).success, true);
-  assert.equal(summary.rows[1][1], 1);
-  assert.equal(first.rows.length, 3); assert.equal(google.files.size, 2); assert.equal(google.locks(), 0);
+test('year rollover, failed ACK, invalid secret/layout, formula protection and inaccessible archive', async () => {
+  settings(); const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const formula={...order(1),report_product_name:'=HYPERLINK("bad")'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([formula,order(2,'2027-01-01T00:00:00Z')])).success,true);
+  assert.equal(google.files.size,2);
+  const sheet=[...google.files.values()][0].sheets.get('2026-11-15');
+  assert.ok(sheet.rows[1][2].startsWith("'="));
+  assert.equal(google.send({secret:'wrong',protocolVersion:3}).success,false);
+  sheet.rows[0][0]='STT';
+  assert.equal((await exporter.exportOrdersToGoogleSheets([order(1)])).success,false);
+  google.props.set('YEAR_SPREADSHEET_2028','missing');
+  assert.equal((await exporter.exportOrdersToGoogleSheets([order(1,'2028-01-01T00:00:00Z')])).success,false);
+  assert.equal((await loadExporter(async()=>({ok:true,json:async()=>({success:true,protocolVersion:2})})).exportOrdersToGoogleSheets([order(1)])).success,false);
+  assert.equal((await exporter.exportOrdersToGoogleSheets([])).totalRows,0);
 });
-test('same product display name with different identity uses distinct stable tabs', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  const result = await exporter.exportOrdersToGoogleSheets([order(1), order(2, undefined, 'Đai lưng', 'dai-lung-2')]);
-  assert.equal(result.success, true); assert.notEqual(result.destinations[0].sheetName, result.destinations[1].sheetName);
-  assert.equal([...google.files.values()][0].sheets.get('Tổng đơn theo ngày').rows[1][1], 2);
-});
-test('old Apps Script or failed acknowledgement never marks orders', async () => {
-  settings(); let marked = false;
-  const exporter = loadExporter(async () => ({ ok: true, json: async () => ({ success: true, rowsWritten: 2 }) }));
-  const result = await exporter.exportOrdersToGoogleSheets([order(1)], undefined, async () => { marked = true; });
-  assert.equal(result.success, false); assert.equal(marked, false);
-});
-test('wrong secret rejects export without creating a file', () => {
-  const google = mockGoogle();
-  assert.equal(google.send({ action: 'export', protocolVersion: 2, secret: 'wrong' }).success, false);
-  assert.equal(google.files.size, 0);
-});
-test('later group failure acknowledges only the completed group', async () => {
-  settings(); const google = mockGoogle(); let n = 0; const ack = [];
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => ++n === 2 ? { success: false, error: 'quota' } : google.send(JSON.parse(req.body)) }));
-  const result = await exporter.exportOrdersToGoogleSheets([order(1), order(2, '2027-01-01T00:00:00Z')], undefined, async ids => ack.push(...ids));
-  assert.equal(result.success, false); assert.deepEqual(ack, [1]);
-});
-
-test('preserves external IDs and rejects an inaccessible registered annual file', async () => {
-  settings(); const google = mockGoogle();
-  google.props.set('YEAR_SPREADSHEET_2026', 'missing-file');
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  let ack = false;
-  const result = await exporter.exportOrdersToGoogleSheets([order(1)], undefined, async () => { ack = true; });
-  assert.equal(result.success, false); assert.equal(ack, false); assert.equal(google.files.size, 0);
-});
-test('empty export does not create files and schema mismatch cannot acknowledge data', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  assert.equal((await exporter.exportOrdersToGoogleSheets([])).totalRows, 0);
-  assert.equal(google.files.size, 0);
-  await exporter.exportOrdersToGoogleSheets([order(1)]);
-  const file = [...google.files.values()][0];
-  file.sheets.get('2026-11_Dai-lung').rows[0][0] = 'STT';
-  let ack = false;
-  const result = await exporter.exportOrdersToGoogleSheets([order(2)], undefined, async () => { ack = true; });
-  assert.equal(result.success, false); assert.equal(ack, false);
-});
-
-test('legacy sync status colors can be repaired without changing archived values', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  const input = [order(1), order(2), order(3), order(4)];
-  assert.equal((await exporter.exportOrdersToGoogleSheets(input)).success, true);
-  const sheet = [...google.files.values()][0].sheets.get('2026-11_Dai-lung');
-  const legacy = ['SUCCESS', 'FAILED', 'PENDING', 'TIMEOUT'];
-  sheet.rows.slice(1).forEach((row, index) => { row[7] = legacy[Math.floor(index / 2)]; });
-  sheet.styles = [];
-  google.context.reformatAllYearFiles();
-  const statusColors = sheet.styles.find(style => style.c === 8 && style.colors);
-  assert.deepEqual(Array.from(statusColors.colors, row => row[0]).filter((_, i) => i % 2 === 0), ['#188038', '#C5221F', '#E37400', '#9334E6']);
-  const before = JSON.stringify(sheet.rows);
-  sheet.styles = []; google.context.reformatAllYearFiles();
-  assert.equal(JSON.stringify(sheet.rows), before);
-  assert.ok(sheet.styles.some(style => style.c === 8 && style.colors));
-  assert.equal(google.locks(), 0);
-});
-
-
-test('old sheet upgrades URL column while preserving dedup keys and existing rows', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  await exporter.exportOrdersToGoogleSheets([order(1)]);
-  const sheet = [...google.files.values()][0].sheets.get('2026-11_Dai-lung');
-  sheet.rows.forEach(row => row.splice(16, 2)); // Simulate the original 16-column layout.
-  const oldKey = sheet.rows[1][16];
-  const result = await exporter.exportOrdersToGoogleSheets([order(1), order(2)]);
-  assert.equal(result.success, true);
-  assert.equal(sheet.rows.length, 5);
-  assert.equal(sheet.rows[0][16], 'URL Landing Page');
-  assert.equal(sheet.rows[1][18], oldKey);
-  assert.equal(sheet.rows[1][16], '');
-  assert.equal(sheet.rows[3][16], 'https://example.test/vc-cream.store');
-});
-
-
-test('URL layout upgrades xmlId column and retains deduplication', async () => {
-  settings(); const google = mockGoogle();
-  const exporter = loadExporter(async (_, req) => ({ ok: true, json: async () => google.send(JSON.parse(req.body)) }));
-  await exporter.exportOrdersToGoogleSheets([order(1)]);
-  const sheet = [...google.files.values()][0].sheets.get('2026-11_Dai-lung');
-  sheet.rows.forEach(row => row.splice(17, 1));
-  const key = sheet.rows[1][17];
-  assert.equal((await exporter.exportOrdersToGoogleSheets([order(1), order(2)])).success, true);
-  assert.equal(sheet.rows.length, 5);
-  assert.equal(sheet.rows[0][17], 'xmlId');
-  assert.equal(sheet.rows[1][18], key);
-  assert.equal(sheet.rows[3][17], '3B5ggmZQg35w2QgJWnoZ21');
+test('batches over 1000 rows and replay safely updates all rows', async () => {
+  settings();const google=mockGoogle();let calls=0;
+  const exporter=loadExporter(async(_,req)=>{calls++;return {ok:true,json:async()=>google.send(JSON.parse(req.body))};});
+  const input=Array.from({length:1001},(_,i)=>order(i+1));
+  assert.equal((await exporter.exportOrdersToGoogleSheets(input)).totalRows,1001);assert.equal(calls,2);
+  assert.equal((await exporter.exportOrdersToGoogleSheets(input)).success,true);
+  assert.equal([...google.files.values()][0].sheets.get('2026-11-15').rows.length,1002);
 });

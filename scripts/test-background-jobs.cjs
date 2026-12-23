@@ -22,8 +22,7 @@ test('dev configured 5-minute sheets job starts after 15s and does not schedule 
   assert.equal(s.calls[0][1].headers['x-cron-secret'], 'test');
 });
 test('dev without valid interval remains idle, edge/test runtimes do not start timers', () => {
-  for (const env of [{}, { SHEETS_EXPORT_INTERVAL_MINUTES: '0' }, { SHEETS_EXPORT_INTERVAL_MINUTES: 'bad' },
-    { SHEETS_EXPORT_INTERVAL_MINUTES: 'Infinity' }, { NODE_ENV: 'test', SHEETS_EXPORT_INTERVAL_MINUTES: '5' },
+  for (const env of [{}, { NODE_ENV: 'test', SHEETS_EXPORT_INTERVAL_MINUTES: '5' },
     { NEXT_RUNTIME: 'edge', SHEETS_EXPORT_INTERVAL_MINUTES: '5' }]) {
     const s = setup(env); s.register(); assert.equal(s.timers.size, 0);
   }
@@ -44,5 +43,24 @@ test('slow job never overlaps interval tick', async () => {
   finish({ ok: true, json: async () => ({ success: true }) }); await next;
 });
 test('production retains daily cleanup and sheets schedules', () => {
-  const s = setup({ NODE_ENV: 'production' }); s.register(); assert.equal(s.timers.size, 4);
+  const s = setup({ NODE_ENV: 'production' }); s.register(); assert.equal(s.timers.size, 3);
+});
+
+test('seconds/hours intervals, invalid/conflicting settings fail explicitly', () => {
+  for(const [env,ms] of [[{SHEETS_EXPORT_INTERVAL_SECONDS:'30'},30000],[{SHEETS_EXPORT_INTERVAL_HOURS:'1'},3600000]]) {
+    const s=setup(env);s.register();assert.ok([...s.timers.values()].some(t=>t.interval&&t.ms===ms));
+  }
+  for(const env of [{SHEETS_EXPORT_TIME:'25:00:00'},{SHEETS_EXPORT_INTERVAL_SECONDS:'0'},
+    {SHEETS_EXPORT_INTERVAL_MINUTES:'bad'},{SHEETS_EXPORT_INTERVAL_SECONDS:'30',SHEETS_EXPORT_INTERVAL_MINUTES:'1'}]) {
+    assert.throws(()=>setup(env).register());
+  }
+});
+test('explicit HH:mm:ss in dev is Vietnam time and never runs immediately at startup',()=>{
+  const s=setup({SHEETS_EXPORT_TIME:'07:12:34'});
+  const RealDate=Date; const now='2026-12-09T00:00:00Z';
+  s.context.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[now]));}};
+  s.register();const timers=[...s.timers.values()];
+  assert.equal(timers.length,1);assert.equal(timers[0].ms,(12*60+34)*1000);
+  const past=setup({SHEETS_EXPORT_TIME:'06:00:00'});past.context.Date=s.context.Date;past.register();
+  assert.equal([...past.timers.values()][0].ms,23*3600000);
 });

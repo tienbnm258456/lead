@@ -17,9 +17,9 @@ export function register() {
   const baseUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:' + (process.env.PORT || '3000');
   const secret = process.env.CRON_SECRET || 'internal';
 
-  function install(name: string, path: string, interval: number | undefined, hour: number, initialDelay: number) {
-    const enabled = production || interval !== undefined;
-    const signature = JSON.stringify([enabled, baseUrl, secret, interval, hour, production]);
+  function install(name: string, path: string, interval: number | undefined, hour: number, initialDelay: number, reportTime?: string) {
+    const enabled = production || interval !== undefined || (reportTime !== undefined && process.env.SHEETS_EXPORT_TIME !== undefined);
+    const signature = JSON.stringify([enabled, baseUrl, secret, interval, hour, production, reportTime]);
     const previous = registry.get(name);
     if (previous?.signature === signature) return;
     if (previous) previous.timers.forEach(timer => clearTimeout(timer));
@@ -58,17 +58,23 @@ export function register() {
         state.running = false;
       }
     };
-    state.timers.push(setTimeout(run, initialDelay));
+    if (interval !== undefined || !reportTime) state.timers.push(setTimeout(run, initialDelay));
     if (interval !== undefined) {
       console.log('[Instrumentation] ' + name + ': mỗi ' + interval + ' phút | ' + (production ? 'production' : 'dev'));
       state.timers.push(setInterval(run, interval * 60000));
     } else {
-      console.log('[Instrumentation] ' + name + ': hằng ngày lúc ' + hour + ':00');
+      console.log('[Instrumentation] ' + name + ': hằng ngày lúc ' + (reportTime ? reportTime + ' UTC+7' : hour + ':00'));
       const schedule = () => {
         const now = new Date();
         const target = new Date(now);
-        target.setHours(hour, 0, 0, 0);
-        if (now >= target) target.setDate(target.getDate() + 1);
+        if (reportTime) {
+          const localDay = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+          target.setTime(new Date(localDay + 'T' + reportTime + '+07:00').getTime());
+        } else target.setHours(hour, 0, 0, 0);
+        if (now >= target) {
+          if (reportTime) target.setTime(target.getTime() + 86400000);
+          else target.setDate(target.getDate() + 1);
+        }
         const timer = setTimeout(async () => {
           state.timers = state.timers.filter(value => value !== timer);
           await run();
@@ -85,5 +91,16 @@ export function register() {
   const cleanupHour = Number(process.env.CLEANUP_CRON_HOUR ?? '23');
   install('Cleanup', '/api/cron/cleanup', minutes(process.env.CLEANUP_INTERVAL_MINUTES),
     Number.isInteger(cleanupHour) && cleanupHour >= 0 && cleanupHour <= 23 ? cleanupHour : 23, 10000);
-  install('Sheets Export', '/api/cron/export-sheets', minutes(process.env.SHEETS_EXPORT_INTERVAL_MINUTES), 0, 15000);
+  const reportTime = process.env.SHEETS_EXPORT_TIME || '07:00:00';
+  if (!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(reportTime)) throw new Error('SHEETS_EXPORT_TIME phải có dạng HH:mm:ss');
+  const intervals = [
+    [process.env.SHEETS_EXPORT_INTERVAL_SECONDS, 1 / 60],
+    [process.env.SHEETS_EXPORT_INTERVAL_MINUTES, 1],
+    [process.env.SHEETS_EXPORT_INTERVAL_HOURS, 60],
+  ] as const;
+  const configured = intervals.filter(([value]) => value !== undefined && value !== '');
+  if (configured.length > 1) throw new Error('Chỉ đặt một SHEETS_EXPORT_INTERVAL_SECONDS/MINUTES/HOURS');
+  const interval = configured.length ? minutes(String(Number(configured[0][0]) * configured[0][1])) : undefined;
+  if (configured.length && interval === undefined) throw new Error('Chu kỳ xuất Sheets phải lớn hơn 0 và không vượt giới hạn timer');
+  install('Sheets Export', '/api/cron/export-sheets', interval, 7, 15000, reportTime);
 }

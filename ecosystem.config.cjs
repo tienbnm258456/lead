@@ -105,7 +105,7 @@ module.exports = {
 
         // ── Non-secret defaults (có thể override bởi .env.production) ──
         CLEANUP_CRON_HOUR: prodSecrets.CLEANUP_CRON_HOUR || '23',
-        SHEETS_EXPORT_MONTHS: prodSecrets.SHEETS_EXPORT_MONTHS || '2,4,6,8,10,12',
+        SHEETS_EXPORT_TIME: prodSecrets.SHEETS_EXPORT_TIME || '07:00:00',
         ORDER_PREFIX: prodSecrets.ORDER_PREFIX || 'LDP-',
       },
 
