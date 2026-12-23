@@ -78,11 +78,39 @@ function handleExport(payload, cfg) {
     ensureSummary(ss, payload.year, cfg, false);
     upsertReportRows(ss.getSheetByName('Tổng hợp'), payload.data);
   }
+  var timestampsUpdated = updateDailyTimestamps(ss, payload.year, payload.data);
   SpreadsheetApp.flush();
   return { success: true, protocolVersion: 3, year: payload.year, day: bootstrap ? null : payload.day,
     sheetName: sheet.getName(), acceptedRows: payload.data.length,
-    rowsInserted: result.rowsInserted, rowsUpdated: result.rowsUpdated,
+    rowsInserted: result.rowsInserted, rowsUpdated: result.rowsUpdated, dailyTimestampsUpdated: timestampsUpdated,
     spreadsheetUrl: ss.getUrl() + '#gid=' + sheet.getSheetId() };
+}
+/** Refresh only column H on existing daily rows. Keep historical statuses and all other cells. */
+function updateDailyTimestamps(ss, year, data) {
+  var timestamps = new Map();
+  data.forEach(function(row) { if (row[7]) timestamps.set(row[0], row[7]); });
+  if (!timestamps.size) return 0;
+  var count = 0;
+  ss.getSheets().filter(function(sheet) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(sheet.getName()) && Number(sheet.getName().slice(0, 4)) === year;
+  }).forEach(function(sheet) {
+    prepareReportSheet(sheet);
+    var last = sheet.getLastRow();
+    if (last < 2) return;
+    var updates = [];
+    sheet.getRange(2, 1, last - 1, 1).getValues().forEach(function(row, i) {
+      var value = timestamps.get(String(row[0]));
+      if (value !== undefined) updates.push({ at: i + 2, value: /^[=+@-]/.test(value) ? "'" + value : value });
+    });
+    for (var i = 0; i < updates.length;) {
+      var start = updates[i].at;
+      var values = [[updates[i++].value]];
+      while (i < updates.length && updates[i].at === start + values.length) values.push([updates[i++].value]);
+      sheet.getRange(start, 8, values.length, 1).setNumberFormat('@').setValues(values);
+      count += values.length;
+    }
+  });
+  return count;
 }
 /** Append the new timestamp column to the old layout without changing archived rows. */
 function prepareReportSheet(sheet) {

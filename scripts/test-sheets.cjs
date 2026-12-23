@@ -249,3 +249,39 @@ test('old seven-column daily and summary tabs upgrade without losing data or cre
   assert.equal(day.rows.length,3);assert.equal(summary.rows.length,3);
   assert.equal(day.rows[1][7],'2026-11-15T04:00:00Z');assert.equal(summary.rows[1][7],'2026-11-15T04:00:00Z');
 });
+
+test('bootstrap refreshes only updated_at on every existing daily occurrence and keeps historical data',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const first={...order(1),crm_status:'delivering',crm_status_updated_at:'2026-12-20T01:00:00Z'};
+  const second={...first,crm_status:'complete',crm_status_updated_at:'2026-12-21T01:00:00Z'};
+  await exporter.exportOrdersToGoogleSheets([first,order(2,'2026-12-20T00:00:00Z')]);
+  await exporter.exportOrdersToGoogleSheets([second]);
+  const file=[...google.files.values()][0];const day20=file.sheets.get('2026-12-20');const day21=file.sheets.get('2026-12-21');
+  day20.rows.forEach(row=>row.splice(7)); // Original seven-column tab.
+  const snapshot20=JSON.stringify(day20.rows.map(row=>row.slice(0,7)));
+  const snapshot21=JSON.stringify(day21.rows.map(row=>row.slice(0,7)));
+  const input={...second,updated_at:'2026-12-23T05:45:42.103Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([input],{summaryYear:2026})).success,true);
+  assert.equal(day20.rows[0][7],'ngay_cap_nhat');
+  assert.equal(day20.rows[1][7],input.updated_at);assert.equal(day21.rows[1][7],input.updated_at);
+  assert.equal(JSON.stringify(day20.rows.map(row=>row.slice(0,7))),snapshot20);
+  assert.equal(JSON.stringify(day21.rows.map(row=>row.slice(0,7))),snapshot21);
+  assert.ok(!day20.rows[2][7]); // Unmatched order is untouched.
+  assert.equal(file.sheets.get('Tổng hợp').rows[1][7],input.updated_at);
+  assert.equal(file.sheets.has('2026-12-23'),false); // No historical tab created by bootstrap.
+  assert.equal((await exporter.exportOrdersToGoogleSheets([input],{summaryYear:2026})).success,true);
+  assert.equal(day20.rows.length,3);assert.equal(day21.rows.length,2);
+});
+test('daily export keeps timestamps synchronized on old tabs while preserving old status',async()=>{
+  settings();const google=mockGoogle();
+  const exporter=loadExporter(async(_,req)=>({ok:true,json:async()=>google.send(JSON.parse(req.body))}));
+  const first={...order(1),crm_status:'delivering',crm_status_updated_at:'2026-12-20T01:00:00Z',updated_at:'2026-12-20T02:00:00Z'};
+  await exporter.exportOrdersToGoogleSheets([first]);
+  const next={...first,crm_status:'complete',crm_status_updated_at:'2026-12-21T01:00:00Z',updated_at:'2026-12-21T02:00:00Z'};
+  assert.equal((await exporter.exportOrdersToGoogleSheets([next])).success,true);
+  const file=[...google.files.values()][0];
+  assert.equal(file.sheets.get('2026-12-20').rows[1][3],'Đang giao hàng');
+  assert.equal(file.sheets.get('2026-12-20').rows[1][7],next.updated_at);
+  assert.equal(file.sheets.get('2026-12-21').rows[1][7],next.updated_at);
+});
